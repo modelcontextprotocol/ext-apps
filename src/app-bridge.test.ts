@@ -2356,6 +2356,42 @@ describe("App <-> AppBridge integration", () => {
       expect(result.prompts).toEqual(prompts);
     });
 
+    it("routes prompts/get through the host's explicit handler", async () => {
+      const params = { name: "welcome", arguments: { name: "Ada" } };
+      const result = {
+        messages: [
+          {
+            role: "user" as const,
+            content: { type: "text" as const, text: "Hello, Ada" },
+          },
+        ],
+      };
+
+      await bridge.connect(bridgeTransport);
+      await app.connect(appTransport);
+      await expect(
+        app.request({ method: "prompts/get", params }),
+      ).rejects.toMatchObject({
+        code: -32601,
+      });
+
+      bridge.ongetprompt = async (receivedParams) => {
+        expect(receivedParams).toEqual(params);
+        return result;
+      };
+
+      expect(await app.request({ method: "prompts/get", params })).toEqual(
+        result,
+      );
+
+      bridge.ongetprompt = undefined;
+      await expect(
+        app.request({ method: "prompts/get", params }),
+      ).rejects.toMatchObject({
+        code: -32601,
+      });
+    });
+
     it("sendToolListChanged sends notification to app", async () => {
       const receivedNotifications: unknown[] = [];
       bridge.oncalltool = async () => ({ content: [] });

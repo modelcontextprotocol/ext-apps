@@ -9,6 +9,8 @@ import {
   type CreateMessageResult,
   type CreateMessageResultWithTools,
   type EmptyResult,
+  type GetPromptRequest,
+  type GetPromptResult,
   type Implementation,
   type JSONRPCRequest,
   type ListPromptsRequest,
@@ -1577,6 +1579,35 @@ export class AppBridge extends Protocol<BaseContext> {
       if (!this._onlistprompts) throw new Error("No onlistprompts handler set");
       return this._onlistprompts(request.params, extra);
     });
+  }
+
+  /**
+   * Register a host handler that retrieves a prompt for the view.
+   *
+   * The host can authorize the request and use the prompt name and arguments
+   * to retrieve it from the MCP server. Hosts opt in by setting this handler.
+   */
+  private _ongetprompt?: (
+    params: GetPromptRequest["params"],
+    extra: RequestHandlerExtra,
+  ) => Promise<GetPromptResult>;
+  get ongetprompt() {
+    return this._ongetprompt;
+  }
+  set ongetprompt(callback: AppBridge["_ongetprompt"]) {
+    this.warnIfRequestHandlerReplaced(
+      "ongetprompt",
+      this._ongetprompt,
+      callback,
+    );
+    if (callback) {
+      this.replaceRequestHandler("prompts/get", (request, extra) =>
+        callback(request.params, extra),
+      );
+    } else if (this._ongetprompt) {
+      this.removeRequestHandler("prompts/get");
+    }
+    this._ongetprompt = callback;
   }
 
   /**
