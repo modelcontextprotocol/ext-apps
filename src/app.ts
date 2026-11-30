@@ -2212,14 +2212,25 @@ export class App extends Protocol<BaseContext> {
               body.scrollHeight
             : 0;
         // A portal positioned against the root may also be outside the body's
-        // scroll area. Include direct absolute children without counting fixed
-        // overlays or the viewport minimum in the root scroll height.
+        // scroll area: either an absolute child of the body, or an absolute
+        // element inside a zero-height portal container (as Mantine renders
+        // popovers). Fixed overlays and the root scroll height, which includes
+        // the viewport minimum, are not counted.
+        const includeBottom = (element: Element) => {
+          overflowHeight = Math.max(
+            overflowHeight,
+            element.getBoundingClientRect().bottom - rootRect.top,
+          );
+        };
         for (const child of Array.from(body.children)) {
           if (getComputedStyle(child).position === "absolute") {
-            overflowHeight = Math.max(
-              overflowHeight,
-              child.getBoundingClientRect().bottom - rootRect.top,
-            );
+            includeBottom(child);
+          } else if (child.getBoundingClientRect().height === 0) {
+            for (const element of Array.from(child.querySelectorAll("*"))) {
+              if (getComputedStyle(element).position === "absolute") {
+                includeBottom(element);
+              }
+            }
           }
         }
         const height = Math.ceil(Math.max(rootRect.height, overflowHeight));
