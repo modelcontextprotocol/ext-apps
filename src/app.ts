@@ -2151,13 +2151,16 @@ export class App extends Protocol<BaseContext> {
    *
    * Observes both `document.documentElement` and `document.body` for size changes
    * and automatically sends `ui/notifications/size-changed` notifications to the host.
-   * The notifications are debounced using requestAnimationFrame to avoid duplicates.
+   * Measurements are coalesced onto a `setTimeout(0)` task. `requestAnimationFrame`
+   * is not used: Chromium does not run animation frames for a cross-origin iframe
+   * that is off-screen or otherwise render-throttled, so a frame callback would
+   * never report that View's size.
    *
    * Note: This method is automatically called by `connect()` if the `autoResize`
    * option is true (default). You typically don't need to call this manually unless
    * you disabled autoResize and want to enable it later.
    *
-   * @returns Cleanup function to disconnect the observer
+   * @returns Cleanup function to stop notifications and disconnect the observer
    *
    * @example Manual setup for custom scenarios
    * ```ts source="./app.examples.ts#App_setupAutoResize_manual"
@@ -2177,16 +2180,28 @@ export class App extends Protocol<BaseContext> {
    */
   setupSizeChangedNotifications() {
     let scheduled = false;
+    let stopped = false;
     let lastWidth = 0;
     let lastHeight = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const sendBodySizeChanged = () => {
-      if (scheduled) {
+      if (scheduled || stopped) {
         return;
       }
       scheduled = true;
-      requestAnimationFrame(() => {
+      // Coalesce onto a timer rather than requestAnimationFrame. Animation
+      // frames are not delivered for a render-throttled cross-origin iframe
+      // (off-screen, or display:none), so a frame callback would never report
+      // its size. A timer queued from the running task still runs, and the
+      // measurement below forces layout. Deferring past the current turn also
+      // keeps this style write out of a ResizeObserver delivery.
+      timer = setTimeout(() => {
         scheduled = false;
+        timer = undefined;
+        if (stopped) {
+          return;
+        }
         const html = document.documentElement;
 
         // Measure actual content height by temporarily overriding html sizing.
@@ -2212,7 +2227,7 @@ export class App extends Protocol<BaseContext> {
           lastHeight = height;
           this.sendSizeChanged({ width, height });
         }
-      });
+      }, 0);
     };
 
     sendBodySizeChanged();
@@ -2222,7 +2237,15 @@ export class App extends Protocol<BaseContext> {
     resizeObserver.observe(document.documentElement);
     resizeObserver.observe(document.body);
 
-    return () => resizeObserver.disconnect();
+    return () => {
+      stopped = true;
+      scheduled = false;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      resizeObserver.disconnect();
+    };
   }
 
   /**
