@@ -243,6 +243,27 @@ describe("App <-> AppBridge integration", () => {
       });
     });
 
+    it("preserves tool-result metadata alongside content in the view", async () => {
+      const received: unknown[] = [];
+      app.ontoolresult = (params) => {
+        received.push(params);
+      };
+      await app.connect(appTransport);
+      const result = {
+        content: [{ type: "text" as const, text: "Summary for the model" }],
+        structuredContent: { count: 1 },
+        _meta: {
+          "example/view-state": {
+            selectedId: "row-1",
+            rows: [{ id: "row-1" }],
+          },
+        },
+      };
+      await bridge.sendToolResult(result);
+      await flush();
+      expect(received).toEqual([result]);
+    });
+
     it("sendToolCancelled triggers app.ontoolcancelled", async () => {
       const receivedCancellations: unknown[] = [];
       app.ontoolcancelled = (params) => {
