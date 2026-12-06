@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "bun:test";
+import "../pdfjs-polyfill";
 import {
   emptyDiff,
   isDiffEmpty,
@@ -24,6 +25,7 @@ import {
   PDFName,
   PDFArray,
   PDFNumber,
+  PDFRef,
 } from "@cantoo/pdf-lib";
 
 // =============================================================================
@@ -1951,6 +1953,51 @@ describe("imported annotation placement persistence", () => {
     const ap = annotation.lookup(PDFName.of("AP"), PDFDict);
     expect(ap.get(PDFName.of("N"))?.toString()).toBe(appearance.toString());
   });
+  it("saves a moved annotation imported from a generation-qualified pdf.js ID", async () => {
+    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage([612, 792]);
+    const ref = PDFRef.of(pdf.context.nextRef().objectNumber, 2);
+    pdf.context.assign(
+      ref,
+      pdf.context.obj({
+        Type: "Annot",
+        Subtype: "PolyLine",
+        Rect: [10, 20, 40, 60],
+        Vertices: [12, 22, 25, 45],
+      }),
+    );
+    page.node.set(PDFName.of("Annots"), pdf.context.obj([ref]));
+    const bytes = await pdf.save({ useObjectStreams: false });
+    const loading = getDocument({ data: bytes.slice() });
+    try {
+      const pdfjs = await loading.promise;
+      const [annotation] = await (await pdfjs.getPage(1)).getAnnotations();
+      expect(annotation.id).toBe(`${ref.objectNumber}R2`);
+      const imported = importPdfjsAnnotation(annotation, 1, 0);
+      if (imported?.type !== "imported")
+        throw new Error("Expected imported annotation");
+      expect(imported.id).toBe(`pdf-${annotation.id}`);
+
+      const updated = await buildAnnotatedPdfBytes(
+        bytes,
+        [{ ...imported, x: 110, y: 120 }],
+        new Map(),
+      );
+      const saved = await PDFDocument.load(updated);
+      const annots = saved.getPages()[0].node.Annots()!;
+      expect(annots.size()).toBe(1);
+      expect(annots.get(0).toString()).toBe(ref.toString());
+      const dict = saved.context.lookup(annots.get(0)) as PDFDict;
+      const rect = dict.lookup(PDFName.of("Rect"), PDFArray);
+      expect(rect.asArray().map((n) => (n as PDFNumber).asNumber())).toEqual([
+        110, 120, 140, 160,
+      ]);
+    } finally {
+      await loading.destroy();
+    }
+  });
+
   it.each([
     ["Ink", "Ink", false],
     ["Polygon", "Polygon", false],

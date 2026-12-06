@@ -938,16 +938,16 @@ function setButtonGroupValue(
 /**
  * Recover the PDF object reference from an annotation id assigned by
  * `makeAnnotationId`. Handles both `pdf-<num>-<gen>` (from `ann.ref`) and
- * `pdf-<num>R` (from pdf.js's string `ann.id`, gen always 0). Returns null for
- * page-index fallback ids — those have no stable ref to remove by.
+ * pdf.js string IDs from `ann.id`: `pdf-<num>R` for generation zero and
+ * `pdf-<num>R<gen>` for other generations.
  */
 export function parseAnnotationRef(
   id: string,
 ): { objectNumber: number; generationNumber: number } | null {
   let m = /^pdf-(\d+)-(\d+)$/.exec(id);
   if (m) return { objectNumber: +m[1], generationNumber: +m[2] };
-  m = /^pdf-(\d+)R$/.exec(id);
-  if (m) return { objectNumber: +m[1], generationNumber: 0 };
+  m = /^pdf-(\d+)R(\d+)?$/.exec(id);
+  if (m) return { objectNumber: +m[1], generationNumber: +(m[2] ?? "0") };
   return null;
 }
 
