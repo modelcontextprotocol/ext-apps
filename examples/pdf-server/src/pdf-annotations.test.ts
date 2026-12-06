@@ -1884,3 +1884,71 @@ describe("image annotation PDF creation", () => {
     expect(annotDict.get(PDFName.of("AP"))).toBeUndefined();
   });
 });
+
+describe("imported annotation placement persistence", () => {
+  it("persists a moved annotation as an override and restores its placement", () => {
+    const original: PdfAnnotationDef = {
+      type: "imported",
+      id: "pdf-12-0",
+      page: 1,
+      x: 10,
+      y: 20,
+      width: 30,
+      height: 40,
+      pdfjsId: "12R",
+      subtype: "Stamp",
+    };
+    const moved = { ...original, x: 110, y: 120 };
+    const diff = computeDiff([original], [moved], new Map());
+    expect(diff.added).toEqual([moved]);
+    expect(
+      mergeAnnotations([original], deserializeDiff(serializeDiff(diff))),
+    ).toEqual([moved]);
+    expect(isDiffEmpty(computeDiff([original], [original], new Map()))).toBe(
+      true,
+    );
+  });
+
+  it("saves the original stamp rectangle and preserves its appearance", async () => {
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage([612, 792]);
+    const appearance = pdf.context.register(pdf.context.flateStream("q Q"));
+    const stamp = pdf.context.obj({
+      Type: "Annot",
+      Subtype: "Stamp",
+      Rect: [10, 20, 40, 60],
+      AP: { N: appearance },
+    });
+    const ref = pdf.context.register(stamp);
+    page.node.set(PDFName.of("Annots"), pdf.context.obj([ref]));
+    const moved: PdfAnnotationDef = {
+      type: "imported",
+      id: `pdf-${ref.objectNumber}-${ref.generationNumber}`,
+      page: 1,
+      x: 110,
+      y: 120,
+      width: 30,
+      height: 40,
+      pdfjsId: `${ref.objectNumber}R`,
+      subtype: "Stamp",
+    };
+    const bytes = await buildAnnotatedPdfBytes(
+      await pdf.save(),
+      [moved],
+      new Map(),
+    );
+    const saved = await PDFDocument.load(bytes);
+    const annots = saved.getPages()[0].node.Annots()!;
+    expect(annots.size()).toBe(1);
+    const annotation = saved.context.lookup(annots.get(0)) as PDFDict;
+    const rect = annotation.lookup(PDFName.of("Rect"), PDFArray);
+    expect(rect.asArray().map((n) => (n as PDFNumber).asNumber())).toEqual([
+      110, 120, 140, 160,
+    ]);
+    expect(annotation.lookup(PDFName.of("Subtype"))).toEqual(
+      PDFName.of("Stamp"),
+    );
+    const ap = annotation.lookup(PDFName.of("AP"), PDFDict);
+    expect(ap.get(PDFName.of("N"))?.toString()).toBe(appearance.toString());
+  });
+});

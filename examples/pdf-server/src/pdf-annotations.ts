@@ -15,6 +15,7 @@ import {
   PDFName,
   PDFArray,
   PDFNumber,
+  PDFRef,
   PDFString,
   PDFHexString,
   StandardFonts,
@@ -322,7 +323,19 @@ export function computeDiff(
   const currentIds = new Set(currentAnnotations.map((a) => a.id));
 
   // Added: in current but not in PDF
-  const added = currentAnnotations.filter((a) => !pdfIds.has(a.id));
+  const originals = new Map(pdfAnnotations.map((a) => [a.id, a]));
+  const added = currentAnnotations.filter((a) => {
+    if (!pdfIds.has(a.id)) return true;
+    const before = originals.get(a.id);
+    return (
+      a.type === "imported" &&
+      before?.type === "imported" &&
+      (a.x !== before.x ||
+        a.y !== before.y ||
+        a.width !== before.width ||
+        a.height !== before.height)
+    );
+  });
 
   // Removed: in PDF but not in current
   const removed = pdfAnnotations
@@ -524,10 +537,28 @@ export async function addAnnotationDicts(
   const pages = pdfDoc.getPages();
 
   for (const def of annotations) {
-    // "imported" annotations are already in the source PDF — never
-    // re-serialize them. Deletion is handled by buildAnnotatedPdfBytes'
-    // removedRefs strip; moving an imported annotation is still UI-only.
-    if (def.type === "imported") continue;
+    if (def.type === "imported") {
+      const ref = parseAnnotationRef(def.id);
+      const page = pages[def.page - 1];
+      if (!ref || !page) continue;
+      const annots = page.node.Annots();
+      if (!annots) continue;
+      const objectRef = PDFRef.of(ref.objectNumber, ref.generationNumber);
+      if (
+        !annots
+          .asArray()
+          .some((entry) => entry.toString() === objectRef.toString())
+      )
+        continue;
+      const original = context.lookup(objectRef);
+      if (original instanceof PDFDict) {
+        original.set(
+          PDFName.of("Rect"),
+          context.obj([def.x, def.y, def.x + def.width, def.y + def.height]),
+        );
+      }
+      continue;
+    }
 
     const pageIdx = def.page - 1;
     if (pageIdx < 0 || pageIdx >= pages.length) continue;

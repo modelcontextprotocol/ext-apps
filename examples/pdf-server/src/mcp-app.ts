@@ -1398,9 +1398,8 @@ const DRAGGABLE_TYPES = new Set<string>([
   "stamp",
   "note",
   "image",
-  // "imported" is draggable in the UI but the move does NOT persist to the
-  // PDF on save (addAnnotationDicts skips it). Resize/rotate stay disabled
-  // — the appearance bitmap would just stretch.
+  // Imported annotations retain their original appearance when moved.
+  // Resize/rotate stay disabled because the appearance bitmap would stretch.
   "imported",
 ]);
 
@@ -2718,7 +2717,7 @@ function scanPageBaselineAnnotations(
       };
       const def = importPdfjsAnnotation(ann, pageNum, i);
       if (def) {
-        pdfBaselineAnnotations.push(def);
+        pdfBaselineAnnotations.push(structuredClone(def));
         imported++;
         if (!annotationMap.has(def.id) && !restoredRemovedIds.has(def.id)) {
           annotationMap.set(def.id, { def, elements: [] });
@@ -3112,14 +3111,12 @@ async function getAnnotatedPdfBytes(): Promise<Uint8Array> {
   if (!pdfDocument) throw new Error("No PDF loaded");
   const fullBytes = await pdfDocument.getData();
 
-  // Only export user-added annotations; baseline ones are already in the PDF
-  const annotations: PdfAnnotationDef[] = [];
-  const baselineIds = new Set(pdfBaselineAnnotations.map((a) => a.id));
-  for (const tracked of annotationMap.values()) {
-    if (!baselineIds.has(tracked.def.id)) {
-      annotations.push(tracked.def);
-    }
-  }
+  // Persist new annotations and placement overrides for imported annotations.
+  const annotations = computeDiff(
+    pdfBaselineAnnotations,
+    [...annotationMap.values()].map((tracked) => tracked.def),
+    new Map(),
+  ).added;
 
   // Baseline annotations the user deleted: strip their refs from /Annots so
   // they don't reappear on reload. Include restored tombstones for pages we
