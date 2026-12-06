@@ -1,3 +1,4 @@
+import { McpServer } from "@modelcontextprotocol/server";
 import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { Server, type ServerCapabilities } from "@modelcontextprotocol/server";
@@ -259,7 +260,26 @@ describe("App <-> AppBridge integration", () => {
           },
         },
       };
-      await bridge.sendToolResult(result);
+      const server = new McpServer({
+        name: "metadata-server",
+        version: "1.0.0",
+      });
+      const client = new Client({ name: "metadata-host", version: "1.0.0" });
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      server.registerTool("metadata", { inputSchema: {} }, async () => result);
+      await server.connect(serverTransport);
+      try {
+        await client.connect(clientTransport);
+        const toolResult = await client.callTool({
+          name: "metadata",
+          arguments: {},
+        });
+        await bridge.sendToolResult(toolResult);
+      } finally {
+        await client.close();
+        await server.close();
+      }
       await flush();
       expect(received).toEqual([result]);
     });
