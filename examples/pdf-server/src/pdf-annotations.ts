@@ -553,8 +553,12 @@ export async function addAnnotationDicts(
       const original = context.lookup(objectRef);
       if (original instanceof PDFDict) {
         const oldRect = original.lookup(PDFName.of("Rect"), PDFArray);
-        const dx = def.x - oldRect.lookup(0, PDFNumber).asNumber();
-        const dy = def.y - oldRect.lookup(1, PDFNumber).asNumber();
+        const x0 = oldRect.lookup(0, PDFNumber).asNumber();
+        const y0 = oldRect.lookup(1, PDFNumber).asNumber();
+        const x1 = oldRect.lookup(2, PDFNumber).asNumber();
+        const y1 = oldRect.lookup(3, PDFNumber).asNumber();
+        const dx = def.x - Math.min(x0, x1);
+        const dy = def.y - Math.min(y0, y1);
         // Geometry is in page coordinates when a viewer generates a missing appearance.
         const translate = (points: PDFArray) =>
           context.obj(
@@ -568,6 +572,8 @@ export async function addAnnotationDicts(
           );
         const vertices = original.lookupMaybe(PDFName.of("Vertices"), PDFArray);
         if (vertices) original.set(PDFName.of("Vertices"), translate(vertices));
+        const quads = original.lookupMaybe(PDFName.of("QuadPoints"), PDFArray);
+        if (quads) original.set(PDFName.of("QuadPoints"), translate(quads));
         const ink = original.lookupMaybe(PDFName.of("InkList"), PDFArray);
         if (ink)
           original.set(

@@ -1951,19 +1951,34 @@ describe("imported annotation placement persistence", () => {
     const ap = annotation.lookup(PDFName.of("AP"), PDFDict);
     expect(ap.get(PDFName.of("N"))?.toString()).toBe(appearance.toString());
   });
-  it.each(["Ink", "Polygon", "PolyLine"])(
+  it.each([
+    ["Ink", "Ink", false],
+    ["Polygon", "Polygon", false],
+    ["PolyLine", "PolyLine", false],
+    ["PolyLine with reversed corners", "PolyLine", true],
+    ["Squiggly", "Squiggly", false],
+  ] as const)(
     "moves %s drawing coordinates without an appearance stream",
-    async (subtype) => {
+    async (_label, subtype, reversed) => {
       const pdf = await PDFDocument.create();
       const page = pdf.addPage([612, 792]);
-      const points = [12, 22, 25, 45];
+      const points =
+        subtype === "Squiggly"
+          ? [12, 45, 25, 45, 12, 22, 25, 22]
+          : [12, 22, 25, 45];
+      const geometryKey =
+        subtype === "Ink"
+          ? "InkList"
+          : subtype === "Squiggly"
+            ? "QuadPoints"
+            : "Vertices";
       const dict = pdf.context.obj({
         Type: "Annot",
         Subtype: subtype,
-        Rect: [10, 20, 40, 60],
+        Rect: reversed ? [40, 60, 10, 20] : [10, 20, 40, 60],
       });
       dict.set(
-        PDFName.of(subtype === "Ink" ? "InkList" : "Vertices"),
+        PDFName.of(geometryKey),
         pdf.context.obj(
           subtype === "Ink" ? [points, [15, 30, 20, 40]] : points,
         ),
@@ -1987,15 +2002,16 @@ describe("imported annotation placement persistence", () => {
       const annotation = saved.context.lookup(
         saved.getPages()[0].node.Annots()!.get(0),
       ) as PDFDict;
-      const geometry = annotation.lookup(
-        PDFName.of(subtype === "Ink" ? "InkList" : "Vertices"),
-        PDFArray,
-      );
+      const geometry = annotation.lookup(PDFName.of(geometryKey), PDFArray);
       const coordinates =
         subtype === "Ink" ? geometry.lookup(0, PDFArray) : geometry;
       expect(
         coordinates.asArray().map((n) => (n as PDFNumber).asNumber()),
-      ).toEqual([112, 122, 125, 145]);
+      ).toEqual(
+        subtype === "Squiggly"
+          ? [112, 145, 125, 145, 112, 122, 125, 122]
+          : [112, 122, 125, 145],
+      );
       if (subtype === "Ink")
         expect(
           geometry
