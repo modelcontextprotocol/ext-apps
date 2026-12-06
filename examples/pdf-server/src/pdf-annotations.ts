@@ -552,6 +552,32 @@ export async function addAnnotationDicts(
         continue;
       const original = context.lookup(objectRef);
       if (original instanceof PDFDict) {
+        const oldRect = original.lookup(PDFName.of("Rect"), PDFArray);
+        const dx = def.x - oldRect.lookup(0, PDFNumber).asNumber();
+        const dy = def.y - oldRect.lookup(1, PDFNumber).asNumber();
+        // Geometry is in page coordinates when a viewer generates a missing appearance.
+        const translate = (points: PDFArray) =>
+          context.obj(
+            points
+              .asArray()
+              .map(
+                (_, index) =>
+                  points.lookup(index, PDFNumber).asNumber() +
+                  (index % 2 === 0 ? dx : dy),
+              ),
+          );
+        const vertices = original.lookupMaybe(PDFName.of("Vertices"), PDFArray);
+        if (vertices) original.set(PDFName.of("Vertices"), translate(vertices));
+        const ink = original.lookupMaybe(PDFName.of("InkList"), PDFArray);
+        if (ink)
+          original.set(
+            PDFName.of("InkList"),
+            context.obj(
+              ink
+                .asArray()
+                .map((_, index) => translate(ink.lookup(index, PDFArray))),
+            ),
+          );
         original.set(
           PDFName.of("Rect"),
           context.obj([def.x, def.y, def.x + def.width, def.y + def.height]),
