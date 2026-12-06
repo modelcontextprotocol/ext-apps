@@ -1999,6 +1999,62 @@ describe("imported annotation placement persistence", () => {
   });
 
   it.each([
+    ["PolyLine", "Vertices", [12, 22, 25, 45], [111, 121.5, 117.5, 138.75]],
+    [
+      "Squiggly",
+      "QuadPoints",
+      [12, 45, 25, 45, 12, 22, 25, 22],
+      [111, 138.75, 117.5, 138.75, 111, 121.5, 117.5, 121.5],
+    ],
+    ["Ink", "InkList", [[12, 22, 25, 45]], [[111, 121.5, 117.5, 138.75]]],
+  ] satisfies [string, string, (number | number[])[], (number | number[])[]][])(
+    "scales %s geometry when saving a resized annotation",
+    async (subtype, key, points, expected) => {
+      const pdf = await PDFDocument.create();
+      const page = pdf.addPage([612, 792]);
+      const annotation = pdf.context.obj({
+        Type: "Annot",
+        Subtype: subtype,
+        Rect: [40, 60, 10, 20],
+      });
+      annotation.set(PDFName.of(key), pdf.context.obj(points));
+      const ref = pdf.context.register(annotation);
+      page.node.set(PDFName.of("Annots"), pdf.context.obj([ref]));
+
+      const bytes = await buildAnnotatedPdfBytes(
+        await pdf.save(),
+        [
+          {
+            type: "imported",
+            id: `pdf-${ref.objectNumber}R`,
+            pdfjsId: `${ref.objectNumber}R`,
+            subtype,
+            page: 1,
+            x: 110,
+            y: 120,
+            width: 15,
+            height: 30,
+          },
+        ],
+        new Map(),
+      );
+      const saved = await PDFDocument.load(bytes);
+      const dict = saved.context.lookup(ref, PDFDict);
+      const array = dict.lookup(PDFName.of(key), PDFArray);
+      const numbers = (a: PDFArray) =>
+        a.asArray().map((n) => (n as PDFNumber).asNumber());
+      expect(
+        subtype === "Ink"
+          ? [numbers(array.lookup(0, PDFArray))]
+          : numbers(array),
+      ).toEqual(expected);
+      expect(numbers(dict.lookup(PDFName.of("Rect"), PDFArray))).toEqual([
+        110, 120, 125, 150,
+      ]);
+    },
+  );
+
+  it.each([
     ["Ink", "Ink", false],
     ["Polygon", "Polygon", false],
     ["PolyLine", "PolyLine", false],

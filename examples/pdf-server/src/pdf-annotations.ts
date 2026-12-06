@@ -557,23 +557,27 @@ export async function addAnnotationDicts(
         const y0 = oldRect.lookup(1, PDFNumber).asNumber();
         const x1 = oldRect.lookup(2, PDFNumber).asNumber();
         const y1 = oldRect.lookup(3, PDFNumber).asNumber();
-        const dx = def.x - Math.min(x0, x1);
-        const dy = def.y - Math.min(y0, y1);
-        // Geometry is in page coordinates when a viewer generates a missing appearance.
-        const translate = (points: PDFArray) =>
+        const originX = Math.min(x0, x1);
+        const originY = Math.min(y0, y1);
+        const oldWidth = Math.abs(x1 - x0);
+        const oldHeight = Math.abs(y1 - y0);
+        // A zero-length source axis can move but has no scale to recover.
+        const scaleX = oldWidth === 0 ? 1 : def.width / oldWidth;
+        const scaleY = oldHeight === 0 ? 1 : def.height / oldHeight;
+        // Keep page-coordinate geometry aligned when a viewer rebuilds its appearance.
+        const transform = (points: PDFArray) =>
           context.obj(
-            points
-              .asArray()
-              .map(
-                (_, index) =>
-                  points.lookup(index, PDFNumber).asNumber() +
-                  (index % 2 === 0 ? dx : dy),
-              ),
+            points.asArray().map((_, index) => {
+              const coordinate = points.lookup(index, PDFNumber).asNumber();
+              return index % 2 === 0
+                ? def.x + (coordinate - originX) * scaleX
+                : def.y + (coordinate - originY) * scaleY;
+            }),
           );
         const vertices = original.lookupMaybe(PDFName.of("Vertices"), PDFArray);
-        if (vertices) original.set(PDFName.of("Vertices"), translate(vertices));
+        if (vertices) original.set(PDFName.of("Vertices"), transform(vertices));
         const quads = original.lookupMaybe(PDFName.of("QuadPoints"), PDFArray);
-        if (quads) original.set(PDFName.of("QuadPoints"), translate(quads));
+        if (quads) original.set(PDFName.of("QuadPoints"), transform(quads));
         const ink = original.lookupMaybe(PDFName.of("InkList"), PDFArray);
         if (ink)
           original.set(
@@ -581,7 +585,7 @@ export async function addAnnotationDicts(
             context.obj(
               ink
                 .asArray()
-                .map((_, index) => translate(ink.lookup(index, PDFArray))),
+                .map((_, index) => transform(ink.lookup(index, PDFArray))),
             ),
           );
         original.set(
