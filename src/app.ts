@@ -2199,42 +2199,56 @@ export class App extends Protocol<BaseContext> {
         // to clamp scrollLeft on any horizontal scroll containers to 0, permanently
         // destroying their scroll positions.
         const originalHeight = html.style.height;
+        const originalPosition = html.style.position;
         html.style.height = "max-content";
+        // Resolve viewport-positioned portals against intrinsic content while measuring.
+        // Otherwise percentage offsets grow with each host resize and prevent shrinkage.
+        if (getComputedStyle(html).position === "static")
+          html.style.position = "relative";
         const body = document.body;
         const rootRect = html.getBoundingClientRect();
-        // Body overflow includes positioned descendants that do not grow either
-        // observed box. Avoid using the root scroll height, which can include
-        // the host's existing viewport height and prevent the view shrinking.
-        let overflowHeight =
-          body.scrollHeight > body.clientHeight
-            ? body.getBoundingClientRect().top -
-              rootRect.top +
-              body.scrollHeight
-            : 0;
-        // A portal positioned against the root may also be outside the body's
-        // scroll area: either an absolute child of the body, or an absolute
-        // element inside a zero-height portal container (as Mantine renders
-        // popovers). Fixed overlays and the root scroll height, which includes
-        // the viewport minimum, are not counted.
-        const includeBottom = (element: Element) => {
-          overflowHeight = Math.max(
-            overflowHeight,
-            element.getBoundingClientRect().bottom - rootRect.top,
-          );
-        };
-        for (const child of Array.from(body.children)) {
-          if (getComputedStyle(child).position === "absolute") {
-            includeBottom(child);
-          } else if (child.getBoundingClientRect().height === 0) {
-            for (const element of Array.from(child.querySelectorAll("*"))) {
-              if (getComputedStyle(element).position === "absolute") {
-                includeBottom(element);
-              }
+        let overflowHeight = 0;
+        for (const element of Array.from(body.querySelectorAll("*"))) {
+          const style = getComputedStyle(element);
+          if (style.position !== "absolute" || style.visibility !== "visible")
+            continue;
+          const rect = element.getBoundingClientRect();
+          // Screen-reader-only nodes must not turn their offscreen position into app height.
+          if (
+            rect.width <= 1 &&
+            rect.height <= 1 &&
+            ["hidden", "clip"].includes(style.overflowY)
+          )
+            continue;
+          let bottom = rect.bottom;
+          let fixed = false;
+          for (
+            let ancestor = element.parentElement;
+            ancestor;
+            ancestor = ancestor.parentElement
+          ) {
+            const ancestorStyle = getComputedStyle(ancestor);
+            if (ancestorStyle.position === "fixed") {
+              fixed = true;
+              break;
+            }
+            if (
+              ["hidden", "clip", "auto", "scroll"].includes(
+                ancestorStyle.overflowY,
+              )
+            ) {
+              bottom = Math.min(
+                bottom,
+                ancestor.getBoundingClientRect().bottom,
+              );
             }
           }
+          if (!fixed)
+            overflowHeight = Math.max(overflowHeight, bottom - rootRect.top);
         }
         const height = Math.ceil(Math.max(rootRect.height, overflowHeight));
         html.style.height = originalHeight;
+        html.style.position = originalPosition;
 
         const width = Math.ceil(window.innerWidth);
 
