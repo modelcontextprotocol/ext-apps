@@ -1766,10 +1766,11 @@ export class App extends Protocol<BaseContext> {
    * Enables the app to add messages to the conversation thread. Useful for
    * user-initiated messages or app-to-conversation communication.
    *
-   * @param params - Message role and content
+   * @param params - Message role, content, and delivery options in `_meta.ui`
    * @param options - Request options (timeout, etc.)
    * @returns Result with optional `isError` flag indicating host rejection
    *
+   * @throws {Error} If `_meta.ui` is provided without host support for `messageOptions`
    * @throws {Error} If the request times out or the connection is lost
    *
    * @example Send a text message from user interaction
@@ -1812,6 +1813,9 @@ export class App extends Protocol<BaseContext> {
    */
   sendMessage(params: McpUiMessageRequest["params"], options?: RequestOptions) {
     this._assertInitialized("sendMessage");
+    if (params._meta?.ui && !this._hostCapabilities?.messageOptions) {
+      throw new Error("Host did not advertise messageOptions for ui/message");
+    }
     return this.request(
       <McpUiMessageRequest>{
         method: "ui/message",

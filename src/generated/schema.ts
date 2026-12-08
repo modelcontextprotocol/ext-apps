@@ -563,6 +563,13 @@ export const McpUiHostCapabilitiesSchema = z.object({
   message: McpUiSupportedContentBlockModalitiesSchema.optional().describe(
     "Host supports receiving content messages (ui/message) from the view.",
   ),
+  /** @description Host supports drafts and new conversations via `ui/message` params._meta.ui. */
+  messageOptions: z
+    .object({})
+    .optional()
+    .describe(
+      "Host supports drafts and new conversations via `ui/message` params._meta.ui.",
+    ),
   /**
    * @description Host supports LLM sampling (sampling/createMessage) from the view.
    * Mirrors the MCP `ClientCapabilities.sampling` shape so hosts can pass it through.
@@ -809,6 +816,33 @@ export const McpUiMessageRequestSchema = z.object({
     content: z
       .array(ContentBlockSchema)
       .describe("Message content blocks (text, image, etc.)."),
+    _meta: z
+      .object({
+        /** @description Delivery options for hosts that advertise `messageOptions`. */
+        ui: z
+          .object({
+            /** @description Conversation to use. Defaults to the one containing the View. */
+            target: z
+              .union([z.literal("active"), z.literal("new")])
+              .optional()
+              .describe(
+                "Conversation to use. Defaults to the one containing the View.",
+              ),
+            /** @description Send immediately (default) or leave an editable draft (false). */
+            send: z
+              .boolean()
+              .optional()
+              .describe(
+                "Send immediately (default) or leave an editable draft (false).",
+              ),
+          })
+          .optional()
+          .describe(
+            "Delivery options for hosts that advertise `messageOptions`.",
+          ),
+      })
+      .passthrough()
+      .optional(),
   }),
 });
 

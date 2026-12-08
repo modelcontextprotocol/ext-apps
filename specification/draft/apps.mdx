@@ -775,6 +775,8 @@ interface HostCapabilities {
   updateModelContext?: SupportedContentBlockModalities;
   /** Host supports receiving content messages (ui/message) from the view. */
   message?: SupportedContentBlockModalities;
+  /** Host supports drafts and new conversations via ui/message. */
+  messageOptions?: {};
   /**
    * Host supports LLM sampling (sampling/createMessage) from the view.
    * Mirrors MCP ClientCapabilities.sampling so hosts can pass it through.
@@ -1182,7 +1184,7 @@ Host behavior:
 * Host MAY reject the download based on security policy, file size limits, or user preferences.
 * Host SHOULD sanitize filenames to prevent path traversal.
 
-`ui/message` - Send message content to the host's chat interface
+`ui/message` - Send a message or prepare an editable draft
 
 ```typescript
 // Request
@@ -1192,9 +1194,12 @@ Host behavior:
   method: "ui/message",
   params: {
     role: "user",
-    content: {
-      type: "text",
-      text: string
+    content: ContentBlock[],
+    _meta?: {
+      ui?: {
+        target?: "active" | "new",  // Default: "active"
+        send?: boolean             // Default: true
+      }
     }
   }
 }
@@ -1216,9 +1221,38 @@ Host behavior:
   }
 }
 ```
-Host behavior:
-* Host SHOULD add the message to the conversation context, preserving the specified role.
-* Host MAY request user consent.
+
+By default the Host sends the message in the conversation containing the View.
+The View MUST only include `params._meta.ui` if the Host advertises
+`hostCapabilities.messageOptions: {}`. Older Hosts may ignore these options and send the content
+immediately. `hostCapabilities.message` continues to describe supported content types.
+
+| `target` | `send` | Host behavior |
+| --- | --- | --- |
+| `"active"` | `true` | Send in the current conversation. |
+| `"active"` | `false` | Append to the current draft, preserving the user's text and attachments. |
+| `"new"` | `true` | Send the first message in a new conversation. |
+| `"new"` | `false` | Open a new conversation with an editable draft. |
+
+For example, when the user selects **Compare in a new chat**, the View can
+prepare a question for the user to edit before sending it.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "method": "ui/message",
+  "params": {
+    "role": "user",
+    "content": [{ "type": "text", "text": "Compare the M6 and M8 hex bolts." }],
+    "_meta": { "ui": { "target": "new", "send": false } }
+  }
+}
+```
+
+* The Host MAY require confirmation and SHOULD open a new conversation only in response to a user action.
+* With `send: false`, the Host MUST NOT send the content or add it to model context until the user submits the draft.
+* If the Host cannot honor the requested behavior, it MUST return an error or `{ isError: true }` without sending the message or changing the destination.
 
 `ui/request-display-mode` - Request host to change display mode
 
@@ -1278,7 +1312,7 @@ See the Display Modes section for detailed behavior requirements.
 ```
 
 The View MAY send this request to update the Host's model context. This context will be used in future turns. Each request overwrites the previous context sent by the View.
-This event serves a different use case from `notifications/message` (logging) and `ui/message` (which also trigger follow-ups).
+This differs from `notifications/message` (logging) and `ui/message` (sending a message or preparing a draft).
 
 Host behavior:
 - SHOULD provide the context to the model in future turns

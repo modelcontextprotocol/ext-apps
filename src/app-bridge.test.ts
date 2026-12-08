@@ -1,4 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  mock,
+  spyOn,
+} from "bun:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { Server, type ServerCapabilities } from "@modelcontextprotocol/server";
 import { z } from "zod/v4";
@@ -11,6 +19,7 @@ import {
   getToolUiResourceUri,
   isToolVisibilityModelOnly,
   isToolVisibilityAppOnly,
+  McpUiMessageResultSchema,
   McpUiOpenLinkResultSchema,
   type McpUiHostCapabilities,
 } from "./app-bridge.js";
@@ -603,6 +612,35 @@ describe("App <-> AppBridge integration", () => {
     });
   });
 
+  it("preserves ui/message options and other metadata through the bridge", async () => {
+    bridge = new AppBridge(null, testHostInfo, {
+      message: { text: {} },
+      messageOptions: {},
+    });
+    const handler = mock(async () => ({}));
+    bridge.onmessage = handler;
+    await bridge.connect(bridgeTransport);
+    await app.connect(appTransport);
+
+    for (const ui of [
+      { send: false },
+      { target: "new" },
+      { target: "new", send: false },
+      { target: "active", send: true },
+    ] as const) {
+      const _meta = { ui, "example.com/id": 42 };
+      await app.sendMessage({
+        role: "user",
+        content: [{ type: "text", text: "Compare these parts" }],
+        _meta,
+      });
+      expect(handler).toHaveBeenLastCalledWith(
+        expect.objectContaining({ _meta: expect.objectContaining(_meta) }),
+        expect.anything(),
+      );
+    }
+  });
+
   describe("App -> Host requests", () => {
     beforeEach(async () => {
       await bridge.connect(bridgeTransport);
@@ -627,6 +665,38 @@ describe("App <-> AppBridge integration", () => {
         content: [{ type: "text", text: "Hello from app" }],
       });
       expect(result).toEqual({});
+    });
+
+    it("does not send a draft to a host without message options", async () => {
+      await app.connect(appTransport);
+      const send = spyOn(appTransport, "send");
+      expect(() =>
+        app.sendMessage({
+          role: "user",
+          content: [{ type: "text", text: "Unsent draft" }],
+          _meta: { ui: { send: false } },
+        }),
+      ).toThrow("messageOptions");
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("rejects unadvertised message options before calling the host handler", async () => {
+      const handler = mock(async () => ({}));
+      bridge.onmessage = handler;
+      await app.connect(appTransport);
+      const result = await app.request(
+        {
+          method: "ui/message",
+          params: {
+            role: "user",
+            content: [{ type: "text", text: "Start a new conversation" }],
+            _meta: { ui: { target: "new" } },
+          },
+        },
+        McpUiMessageResultSchema,
+      );
+      expect(result.isError).toBe(true);
+      expect(handler).not.toHaveBeenCalled();
     });
 
     it("app.sendMessage returns error result when handler indicates error", async () => {

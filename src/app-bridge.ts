@@ -788,10 +788,9 @@ export class AppBridge extends Protocol<BaseContext> {
    * the host's chat interface. This enables interactive apps to communicate with
    * the user through the conversation thread.
    *
-   * The handler should process the message (add it to the chat) and return a
-   * result indicating success or failure. For security, the host should NOT
-   * return conversation content or follow-up results to prevent information
-   * leakage.
+   * Hosts advertising `messageOptions` must honor `params._meta.ui` or return
+   * `{ isError: true }`. Never send a draft requested with `send: false`.
+   * The host should not return conversation content or follow-up results.
    *
    * @param callback - Handler that receives message params and returns a result
    *   - `params.role` - Message role (currently only "user" is supported)
@@ -840,6 +839,9 @@ export class AppBridge extends Protocol<BaseContext> {
       },
       async (params, extra) => {
         if (!this._onmessage) throw new Error("No onmessage handler set");
+        if (params._meta?.ui && !this.getCapabilities().messageOptions) {
+          return { isError: true };
+        }
         return this._onmessage(params, extra);
       },
     );
