@@ -24,7 +24,7 @@ interface Entrypoint {
  * with no arguments, so a tool whose input schema has required properties is
  * left out, whatever it declares.
  *
- * This host makes the call itself, so it offers a tool whatever its `visibility`.
+ * This host makes the call itself, so `visibility` does not apply.
  */
 function listEntrypoints(servers: ServerInfo[], type: "global" | "thread"): Entrypoint[] {
   return servers.flatMap((server) =>

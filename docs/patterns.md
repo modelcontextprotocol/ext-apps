@@ -68,7 +68,7 @@ registerAppTool(
 );
 ```
 
-Such a tool has to work with no arguments: give it no required inputs, return a result that the View can render from, and don't change anything when called with `{}` (opening a View is not a request to act). The tool's `title` (or `name`) and `icons` are what the host shows, so choose them for people as well as for the model. The tool remains an ordinary tool that the agent can call too, and its result may reach the model.
+Such a tool has to work with no arguments: give it no required inputs, return a result that the View can render from, and don't change anything when called with `{}` (opening a View is not a request to act). The tool's `title` (or `name`) and `icons` are what the host shows, so choose them for people as well as for the model. The tool remains an ordinary tool that the agent can call too, unless you hide it with `visibility: ["app"]`, which does not prevent the user from opening it. Its result may reach the model.
 
 There are three types of entry, and a tool can declare several:
 
