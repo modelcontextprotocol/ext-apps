@@ -14,6 +14,11 @@ import { HOST_STYLE_VARIABLES } from "./host-styles";
 const SANDBOX_PROXY_BASE_URL = "http://localhost:8081/sandbox.html";
 const IMPLEMENTATION = { name: "MCP Apps Host", version: "1.0.0" };
 
+/** The File Uploads extension, which defines how a file reaches a tool. */
+export const FILES_EXTENSION_ID = "io.modelcontextprotocol/files";
+// Empty settings: this host only sends files inline
+const CLIENT_OPTIONS = { capabilities: { extensions: { [FILES_EXTENSION_ID]: {} } } };
+
 
 export const log = {
   info: console.log.bind(console, "[HOST]"),
@@ -52,7 +57,7 @@ export async function connectToServer(serverUrl: URL): Promise<ServerInfo> {
 async function connectWithFallback(serverUrl: URL): Promise<Client> {
   // Try Streamable HTTP first (modern transport)
   try {
-    const client = new Client(IMPLEMENTATION);
+    const client = new Client(IMPLEMENTATION, CLIENT_OPTIONS);
     await client.connect(new StreamableHTTPClientTransport(serverUrl));
     log.info("Connected via Streamable HTTP transport");
     return client;
@@ -62,7 +67,7 @@ async function connectWithFallback(serverUrl: URL): Promise<Client> {
 
   // Fall back to SSE (deprecated but needed for older servers)
   try {
-    const client = new Client(IMPLEMENTATION);
+    const client = new Client(IMPLEMENTATION, CLIENT_OPTIONS);
     await client.connect(new SSEClientTransport(serverUrl));
     log.info("Connected via SSE transport");
     return client;
@@ -96,8 +101,10 @@ export function callTool(
   serverInfo: ServerInfo,
   name: string,
   input: Record<string, unknown>,
+  // What to show of the input, and to send to the View, when not all of it (e.g. without a file's bytes)
+  shownInput: Record<string, unknown> = input,
 ): ToolCallInfo {
-  log.info("Calling tool", name, "with input", input);
+  log.info("Calling tool", name, "with input", shownInput);
   const resultPromise = serverInfo.client.callTool({ name, arguments: input }) as Promise<CallToolResult>;
 
   const tool = serverInfo.tools.get(name);
@@ -105,7 +112,7 @@ export function callTool(
     throw new Error(`Unknown tool: ${name}`);
   }
 
-  const toolCallInfo: ToolCallInfo = { serverInfo, tool, input, resultPromise };
+  const toolCallInfo: ToolCallInfo = { serverInfo, tool, input: shownInput, resultPromise };
 
   const uiResourceUri = getToolUiResourceUri(tool);
   if (uiResourceUri) {
