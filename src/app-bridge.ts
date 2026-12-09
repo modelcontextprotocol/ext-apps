@@ -1224,7 +1224,7 @@ export class AppBridge extends Protocol<BaseContext> {
    * `ProtocolErrorCode.InvalidParams` (`-32602`) for a state that cannot or
    * will not be stored as given. An error with no JSON-RPC `code` of its own
    * reaches the view as `-32603`, which says that the state cannot be stored
-   * now. The bridge itself refuses a state larger than `maxBytes`, and any save
+   * now, without its message. The bridge itself refuses a state larger than `maxBytes`, and any save
    * when the capability is `readOnly` or was not advertised.
    *
    * Read the saved state before constructing the bridge: advertise
@@ -1310,8 +1310,13 @@ export class AppBridge extends Protocol<BaseContext> {
       try {
         result = await this._onsetviewstate(params, extra);
       } catch (error: any) {
-        // A `DOMException` (quota exceeded...) has a `code` that is not JSON-RPC's
-        throw error?.code < 0 ? error : new Error(error?.message ?? error);
+        if (error?.code <= -32000) throw error; // A refusal meant for the view
+        // Anything else (a quota `DOMException`...) can name the storage key
+        console.error("[ext-apps] onsetviewstate failed:", error);
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
+          "Storage unavailable",
+        );
       }
       // Not echoed to the view, but kept for the next `ui/initialize` on
       // this bridge (for example when the view's document is reloaded).

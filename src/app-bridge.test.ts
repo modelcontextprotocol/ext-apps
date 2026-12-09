@@ -843,14 +843,15 @@ describe("App <-> AppBridge integration", () => {
         expect(stored.at(-1)).toEqual({ n: 2 });
       });
 
-      it("reports an error whose code is not JSON-RPC's as -32603", async () => {
+      it("reports an error whose code is not JSON-RPC's as -32603, without its message", async () => {
         const host = await connectWith({ maxBytes: 100 }, { viewState: null });
         host.onsetviewstate = async () => {
-          throw new DOMException("full", "QuotaExceededError");
+          throw new DOMException("key-123 is full", "QuotaExceededError");
         };
 
         await expect(app.setViewState({ n: 1 })).rejects.toMatchObject({
           code: -32603,
+          message: "Storage unavailable",
         });
       });
 
