@@ -135,6 +135,10 @@ export type McpUiThreadEntrypointSchemaInferredType = z.infer<
   typeof generated.McpUiThreadEntrypointSchema
 >;
 
+export type McpUiFileEntrypointSchemaInferredType = z.infer<
+  typeof generated.McpUiFileEntrypointSchema
+>;
+
 export type McpUiToolMetaSchemaInferredType = z.infer<
   typeof generated.McpUiToolMetaSchema
 >;
@@ -328,6 +332,12 @@ expectType<spec.McpUiThreadEntrypoint>(
 );
 expectType<McpUiThreadEntrypointSchemaInferredType>(
   {} as spec.McpUiThreadEntrypoint,
+);
+expectType<spec.McpUiFileEntrypoint>(
+  {} as McpUiFileEntrypointSchemaInferredType,
+);
+expectType<McpUiFileEntrypointSchemaInferredType>(
+  {} as spec.McpUiFileEntrypoint,
 );
 expectType<spec.McpUiToolMeta>({} as McpUiToolMetaSchemaInferredType);
 expectType<McpUiToolMetaSchemaInferredType>({} as spec.McpUiToolMeta);
