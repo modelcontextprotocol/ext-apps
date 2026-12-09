@@ -67,10 +67,7 @@ function fill({
       `$1${heading} text.`,
     );
   }
-  replace(
-    /(\*\*Security Implications:\*\*) <!--.*?-->/,
-    "$1 Security text.",
-  );
+  replace(/(\*\*Security Implications:\*\*) <!--.*?-->/, "$1 Security text.");
   if (sdk) {
     replace(/(\*\*Reference Implementation:\*\*) <!--.*?-->/, `$1 ${sdk}`);
   }
