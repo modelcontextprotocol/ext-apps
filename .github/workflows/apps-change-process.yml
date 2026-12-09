@@ -1,0 +1,63 @@
+name: Apps change process
+
+# Runs the change process in process/README.md:
+# .github/scripts/apps-change-process.mjs.
+#
+# pull_request_target and issue_comment get a write token, even for PRs from
+# forks. So this workflow only checks out the base branch's scripts, and never
+# checks out or runs code from a PR.
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize, ready_for_review, closed]
+  issue_comment:
+    types: [created]
+  schedule:
+    # Ends last calls and closes dormant proposals.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      since:
+        description: >-
+          List the spec changes merged since this date (YYYY-MM-DD).
+          Leave it empty to re-check every open PR.
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  process:
+    if: >-
+      github.repository == 'modelcontextprotocol/ext-apps' &&
+      (github.event_name != 'issue_comment' ||
+      (github.event.issue.pull_request &&
+      github.event.comment.user.type != 'Bot' &&
+      startsWith(github.event.comment.body, '/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Events for one PR run one at a time, so commands don't overwrite each
+    # other's state.
+    concurrency:
+      group: apps-change-process-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: actions/github-script@v8
+        env:
+          APPS_WG_DISCORD_WEBHOOK: ${{ secrets.APPS_WG_DISCORD_WEBHOOK }}
+        with:
+          script: |
+            const { run } = await import(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/apps-change-process.mjs`
+            );
+            await run({ github, context, core });

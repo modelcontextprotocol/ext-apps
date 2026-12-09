@@ -41,9 +41,7 @@ Link to where someone who can speak for that Host or Server said it.
 
 ## Significant change
 
-<!-- Delete this section for a minor change. -->
-
-**Sponsor:** <!-- A WG Member's @handle. -->
+<!-- Delete this section for a minor change. A WG Member sponsors it by commenting /sponsor. -->
 
 **Supersedes:** <!-- Link to an older proposal, if any. -->
 

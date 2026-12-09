@@ -51,40 +51,59 @@ For a spec change:
    section. A significant change MUST also fill in "Significant change". That description is its
    proposal.
 2. **Find a sponsor.** A significant change MUST have a [sponsor](#sponsors) before review. Ask in
-   `#mcp-apps-wg` or at a WG meeting.
+   `#mcp-apps-wg` or at a WG meeting. The sponsor comments `/sponsor` on the PR.
 3. **Implement it in the SDK or `basic-host`.** The implementation MUST be its own PR, separate
    from the spec PR. The two PRs MUST link to each other. The implementation PR MUST be open
    before the review starts.
 4. **Find implementers.** Before the review starts, two Hosts, two Servers, or both MUST say they
    intend to ship it. See [Implementers](#implementers).
-5. **Run the review.** The sponsor MUST post a deadline on the PR. If a minor change has no
-   sponsor, its author MUST post it. The deadline MUST be at least 5 days away for a minor change,
-   and 10 for a significant one. Whoever posts it MUST label the PR `last-call`, so WG Members can
-   find it. For a significant change, they SHOULD also post it in `#mcp-apps-wg` and add it to the
-   next meeting's agenda.
+5. **Run the review.** The sponsor starts it by commenting `/last-call`. If a minor change has no
+   sponsor, its author does. The review MUST last at least 5 days for a minor change, and 10 for a
+   significant one. The [bot](#automation) posts the deadline and labels the PR `last-call`, so WG
+   Members can find it. For a significant change, it also posts in `#mcp-apps-wg`. The sponsor
+   SHOULD add a significant change to the next meeting's agenda.
 6. **Get approval.** An Extension Maintainer MUST NOT approve the PR before the deadline. If
-   nobody blocked, an Extension Maintainer approves the PR, and it merges into `draft/`. The
-   sponsor MUST record the outcome in a comment on the PR, with links to any blocks. For a minor
-   change, the approver does this. If someone blocks, see [Review](#review).
+   nobody blocked, an Extension Maintainer approves the PR, and it merges into `draft/`. The bot
+   records the outcome on the PR, with links to any blocks. If someone blocks, see
+   [Review](#review).
 7. **Ship it.** Once Hosts or Servers ship the change, it moves into a
    [stable revision](#stable-revisions).
 
-For example, two Hosts say on a PR that they'll ship a new notification. The author posts a
-deadline of 14 January. Nobody blocks. On 14 January, an Extension Maintainer approves and merges
-the PR.
+For example, two Hosts say on a PR that they'll ship a new notification. On 9 January, the author
+comments `/last-call`, and the bot sets the deadline to 14 January. Nobody blocks. On 14 January,
+an Extension Maintainer approves and merges the PR.
 
 A proposal lives in its PR description, not in a separate file. We call proposals "Apps
 proposals", not SEPs. They don't get SEP numbers, and the Core Maintainers don't vote on them.
+
+## Automation
+
+A bot runs the routine parts of this process on spec PRs. It checks the PR description and lists
+what's missing in a comment. It sets the labels, posts deadlines and records outcomes. Its status
+check stays pending until the review ends, so the PR can't merge early.
+
+Commands go on the first line of a PR comment:
+
+| Command                   | Who                                                                                          | What it does                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `/sponsor`                | A WG Member                                                                                  | Sponsors the change                              |
+| `/significant`            | A WG Member                                                                                  | Treats the change as significant                 |
+| `/minor`                  | An Extension Maintainer                                                                      | Undoes `/significant`                            |
+| `/last-call [YYYY-MM-DD]` | The sponsor or an Extension Maintainer. For a minor change with no sponsor, also the author. | Starts the review. A date sets a later deadline. |
+| `/block <reason>`         | A WG Member                                                                                  | Blocks the change                                |
+| `/unblock [@user]`        | Whoever blocked, or an Extension Maintainer after a vote                                     | Lifts a block                                    |
+
+The bot also closes dormant proposals, and lists the accepted changes on each revision PR.
 
 ## Sponsors
 
 The sponsor MUST be a WG Member. Leads count as WG Members, and the [charter][Charter] lists
 everyone. By sponsoring, a WG Member says the problem is worth the group's time.
 
-The sponsor runs the proposal. They set its labels, run the review, surface disagreements to a WG
-meeting, and record the outcome.
+The sponsor runs the proposal. They start the review, restart it if the text changes a lot, and
+bring disagreements to a WG meeting.
 
-A proposal's state is its PR's state:
+A proposal's state is its PR's state. The bot sets the labels:
 
 | PR                              | Meaning                                                                     |
 | ------------------------------- | --------------------------------------------------------------------------- |
@@ -95,7 +114,7 @@ A proposal's state is its PR's state:
 | Closed                          | Rejected, withdrawn, superseded or dormant. The closing comment says which. |
 
 Authors MAY withdraw their own proposal by closing the PR. A proposal with no sponsor for 180 days
-is dormant. Any Lead MAY close it. It can be reopened once it has a sponsor.
+is dormant, and the bot closes it. It can be reopened once it has a sponsor.
 
 ## Implementers
 
@@ -136,11 +155,13 @@ Review follows MCP's [working-group rules][WG decisions], which MCP calls "lazy 
 has to vote yes. If nobody blocks by the deadline, the WG has agreed. This doesn't replace
 implementers. They commit before the review starts.
 
-- Any WG Member MAY block. A block MUST suggest an alternative or say what would fix the problem.
+- Any WG Member MAY block, with `/block` and a reason. A block MUST suggest an alternative or say
+  what would fix the problem.
 - Anyone MAY comment. The proposal SHOULD answer real concerns.
 - If the text changes a lot during review, the deadline MUST restart.
-- Usually the proposal changes and the block is withdrawn. If not, the WG votes. A Lead or three
-  WG Members MAY also call a vote.
+- Usually the proposal changes, and whoever blocked lifts the block with `/unblock`. If not, the
+  WG votes. A Lead or three WG Members MAY also call a vote. If the vote overrules the block, an
+  Extension Maintainer lifts it.
 - A vote counts only if at least half the active WG Members take part. A simple majority wins, but
   scope changes need two-thirds. If the vote doesn't settle it, a Lead escalates it to the Core
   Maintainers.
@@ -170,7 +191,7 @@ releases in a row, the sponsor MUST bring it back with new evidence or propose r
 Revisions follow the core MCP [release cycle], in late March and late September. The next is
 planned for 2027-03-30. A month before, core MCP freezes. An Extension Maintainer MUST then open
 the revision PR. It MUST list each accepted change, its implementer positions and whether it's
-ready. If nothing is ready, we skip that release.
+ready. The bot drafts this list on the PR. If nothing is ready, we skip that release.
 
 A published revision MUST NOT change, except for editorial fixes. Each revision lives in
 `specification/stable/apps/<date>/`, next to `draft/`, as [SEP-3392] requires. It MUST say which
