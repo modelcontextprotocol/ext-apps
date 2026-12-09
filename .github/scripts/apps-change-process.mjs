@@ -74,8 +74,17 @@ const COMMANDS_HELP = `<details><summary>Commands</summary>
 // Parsing. These functions are pure, so the tests call them directly.
 // ---------------------------------------------------------------------------
 
+// Removes HTML comments. It repeats until nothing changes, so input like
+// "<!<!---->--" can't leave a comment opener behind. An unclosed comment runs
+// to the end of the text, as it does on GitHub.
 export function stripComments(text) {
-  return String(text ?? "").replace(/<!--[\s\S]*?-->/g, "");
+  let value = String(text ?? "");
+  let previous;
+  do {
+    previous = value;
+    value = value.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+  } while (value !== previous);
+  return value;
 }
 
 /** The text under a heading, up to the next heading of the same or a higher level. */
@@ -1323,6 +1332,8 @@ export function inline(text) {
     .replace(/@(?=\w)/g, "@​");
 }
 
+// Escapes backslashes as well as pipes, so a title like a\|b can't end
+// the cell.
 function cell(text) {
-  return inline(text).replace(/\|/g, "\\|");
+  return inline(text).replace(/[\\|]/g, "\\$&");
 }

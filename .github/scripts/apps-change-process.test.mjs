@@ -405,6 +405,29 @@ describe("parsing", () => {
     assert.equal(bot.parseCommand("/LAST-CALL").name, "last-call");
   });
 
+  test("strips nested and unclosed comments", () => {
+    assert.equal(bot.stripComments("a<!<!---->--b"), "a");
+    assert.equal(bot.stripComments("a <!-- b --> c <!-- d"), "a  c ");
+  });
+
+  test("escapes backslashes and pipes in report cells", () => {
+    const row = bot
+      .renderReport("2026-01-26", [
+        {
+          number: 1,
+          title: "a\\|b",
+          url: "https://example.com/1",
+          kind: "minor",
+          perSide: {},
+          sdkPr: null,
+          ready: false,
+        },
+      ])
+      .split("\n")
+      .find((line) => line.startsWith("| [#1]"));
+    assert.ok(row.includes("a\\\\\\|b"));
+  });
+
   test("reads WG Members from the charter's Membership section only", () => {
     const members = bot.parseCharterMembers(CHARTER);
     assert.deepEqual([...members].sort(), [
