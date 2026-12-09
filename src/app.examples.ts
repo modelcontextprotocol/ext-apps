@@ -569,7 +569,8 @@ async function App_setViewState_restoreAndSave(
   }
 
   // Later, as the user changes things (debounce this)
-  if (app.getHostCapabilities()?.viewState) {
+  const viewState = app.getHostCapabilities()?.viewState;
+  if (viewState && !viewState.readOnly) {
     await app.setViewState({ version: 1, tab: "details" });
   }
   //#endregion App_setViewState_restoreAndSave

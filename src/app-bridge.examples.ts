@@ -7,12 +7,7 @@
  * @module
  */
 
-import {
-  Client,
-  ProtocolError,
-  ProtocolErrorCode,
-  type Transport,
-} from "@modelcontextprotocol/client";
+import { Client, type Transport } from "@modelcontextprotocol/client";
 import type {
   CreateMessageRequest,
   CreateMessageResult,
@@ -222,19 +217,11 @@ function AppBridge_onupdatemodelcontext_storeContext(bridge: AppBridge) {
 function AppBridge_onsetviewstate_store(
   bridge: AppBridge,
   viewInstanceKey: string,
-  maxBytes: number,
 ) {
   //#region AppBridge_onsetviewstate_store
   bridge.onsetviewstate = async ({ state }) => {
-    if (new TextEncoder().encode(JSON.stringify(state)).length > maxBytes) {
-      // -32602: this state will never be stored as it is
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        "View state too large",
-      );
-    }
     // The host derives the key (user, server, View instance), never the View.
-    // A plain Error from put() reaches the View as -32603: try again later
+    // An error from put() reaches the View as -32603: try again later
     await savedStateStore.put(viewInstanceKey, state);
     return {};
   };

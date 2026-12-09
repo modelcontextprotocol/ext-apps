@@ -429,7 +429,7 @@ export function newAppBridge(
       // View instance, and shown to neither the model nor the server.
       log.info("View state from MCP App:", state);
       // Throws (so the View gets an error, and what was saved before is kept)
-      // if the state is larger than maxBytes or localStorage refuses it.
+      // if localStorage refuses it. The bridge has checked maxBytes.
       saveViewState(serverInfo.url, toolCallId, state);
       return {};
     };

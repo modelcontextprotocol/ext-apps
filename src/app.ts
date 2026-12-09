@@ -1942,7 +1942,7 @@ export class App extends Protocol<BaseContext> {
    * @param state - State to save (a JSON object), or `null` to clear it
    * @param options - Request options (timeout, etc.)
    *
-   * @throws {Error} If the host does not advertise the `viewState` capability (nothing is sent)
+   * @throws {Error} If the host does not advertise the `viewState` capability, or advertises it as `readOnly` (nothing is sent)
    * @throws {Error} If the host refuses the state (`-32602`: do not resend it as it is) or cannot store it now (`-32603`: retry later)
    * @throws {Error} If the request times out or the connection is lost
    *
@@ -1955,7 +1955,8 @@ export class App extends Protocol<BaseContext> {
    * }
    *
    * // Later, as the user changes things (debounce this)
-   * if (app.getHostCapabilities()?.viewState) {
+   * const viewState = app.getHostCapabilities()?.viewState;
+   * if (viewState && !viewState.readOnly) {
    *   await app.setViewState({ version: 1, tab: "details" });
    * }
    * ```
@@ -1976,6 +1977,9 @@ export class App extends Protocol<BaseContext> {
       throw new Error(
         "Host does not support saving view state (required for ui/set-view-state)",
       );
+    }
+    if (this._hostCapabilities.viewState.readOnly) {
+      throw new Error("View state is read-only");
     }
     const save = ++this._viewStateSaves;
     // Copied now, through JSON: this is what the host is sent and what

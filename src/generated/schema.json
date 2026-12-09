@@ -483,7 +483,11 @@
           "properties": {
             "maxBytes": {
               "type": "number",
-              "description": "Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens."
+              "description": "Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens and no optional escapes."
+            },
+            "readOnly": {
+              "description": "The View gets the saved state but cannot change it, for example in a shared conversation.",
+              "type": "boolean"
             }
           },
           "required": ["maxBytes"],
@@ -2940,7 +2944,11 @@
               "properties": {
                 "maxBytes": {
                   "type": "number",
-                  "description": "Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens."
+                  "description": "Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens and no optional escapes."
+                },
+                "readOnly": {
+                  "description": "The View gets the saved state but cannot change it, for example in a shared conversation.",
+                  "type": "boolean"
                 }
               },
               "required": ["maxBytes"],

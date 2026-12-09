@@ -127,6 +127,12 @@ test.describe("PDF Server - saved page restore (view state)", () => {
     const appFrame = getAppFrame(page);
     const toolResult = await readDisplayPdfResult(page);
 
+    // The host has an older page, which must not win over the one being saved
+    await callAppInteract(page, { action: "navigate", page: 2 }, 9305);
+    await expect
+      .poll(() => hostViewStates(page))
+      .toEqual([{ version: 1, page: 2 }]);
+
     const nav = await callAppInteract(
       page,
       { action: "navigate", page: 3 },

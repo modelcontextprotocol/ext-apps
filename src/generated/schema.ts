@@ -599,11 +599,18 @@ export const McpUiHostCapabilitiesSchema = z.object({
   /** @description Host supports saving View state via ui/set-view-state. */
   viewState: z
     .object({
-      /** @description Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens. */
+      /** @description Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens and no optional escapes. */
       maxBytes: z
         .number()
         .describe(
-          "Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens.",
+          "Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens and no optional escapes.",
+        ),
+      /** @description The View gets the saved state but cannot change it, for example in a shared conversation. */
+      readOnly: z
+        .boolean()
+        .optional()
+        .describe(
+          "The View gets the saved state but cannot change it, for example in a shared conversation.",
         ),
     })
     .optional()

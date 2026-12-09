@@ -751,6 +751,140 @@ describe("App <-> AppBridge integration", () => {
       });
     });
 
+    describe("rules that the bridge enforces", () => {
+      const initialize = (view: App) =>
+        view.request(
+          {
+            method: "ui/initialize",
+            params: {
+              appCapabilities: {},
+              appInfo: testAppInfo,
+              protocolVersion: LATEST_PROTOCOL_VERSION,
+            },
+          },
+          McpUiInitializeResultSchema,
+        );
+      /** Sends the request as a view that skips the SDK's own checks would. */
+      const rawSave = (state: Record<string, unknown>) =>
+        app.request(
+          { method: "ui/set-view-state", params: { state } },
+          z.object({}),
+        );
+      let stored: unknown[];
+      async function connectWith(
+        viewState: McpUiHostCapabilities["viewState"],
+        hostContext: ReturnType<App["getHostContext"]>,
+        beforeConnect?: (host: AppBridge) => void,
+      ) {
+        const [viewSide, hostSide] = InMemoryTransport.createLinkedPair();
+        const host = new AppBridge(
+          createMockClient() as Client,
+          testHostInfo,
+          { viewState },
+          { hostContext },
+        );
+        stored = [];
+        host.onsetviewstate = async ({ state }) => (stored.push(state), {});
+        await host.connect(hostSide);
+        beforeConnect?.(host);
+        await app.connect(viewSide);
+        return host;
+      }
+
+      it("withholds the capability and refuses saves when it has no state to hand back", async () => {
+        await connectWith({ maxBytes: 100 }, {});
+
+        expect(app.getHostCapabilities()?.viewState).toBeUndefined();
+        await expect(rawSave({ n: 1 })).rejects.toMatchObject({ code: -32601 });
+        expect(stored).toEqual([]);
+      });
+
+      it("withholds the state without the capability", async () => {
+        await connectWith(undefined, { viewState: { n: 1 } });
+
+        expect(app.getHostContext()).not.toHaveProperty("viewState");
+      });
+
+      it("takes the state from setHostContext before the view initializes", async () => {
+        await connectWith({ maxBytes: 100 }, {}, (host) =>
+          host.setHostContext({ viewState: { n: 1 } }),
+        );
+
+        expect(app.getHostContext()?.viewState).toEqual({ n: 1 });
+        expect(app.getHostCapabilities()?.viewState).toEqual({ maxBytes: 100 });
+      });
+
+      it("hands back read-only state, and neither side saves", async () => {
+        await connectWith(
+          { maxBytes: 100, readOnly: true },
+          { viewState: { n: 1 } },
+        );
+
+        expect(app.getHostContext()?.viewState).toEqual({ n: 1 });
+        await expect(app.setViewState({ n: 2 })).rejects.toThrow(/read-only/);
+        await expect(rawSave({ n: 2 })).rejects.toMatchObject({ code: -32602 });
+        expect(stored).toEqual([]);
+      });
+
+      it("refuses an oversize save without affecting those queued with it", async () => {
+        await connectWith({ maxBytes: 20 }, { viewState: null });
+
+        const results = await Promise.allSettled([
+          app.setViewState({ n: 1 }),
+          app.setViewState({ n: 2 }),
+          app.setViewState({ text: "é".repeat(5) }), // 16 characters, 21 bytes
+        ]);
+
+        expect(results.map((r) => r.status)).toEqual([
+          "fulfilled",
+          "fulfilled",
+          "rejected",
+        ]);
+        expect(stored.at(-1)).toEqual({ n: 2 });
+      });
+
+      it("reports an error whose code is not JSON-RPC's as -32603", async () => {
+        const host = await connectWith({ maxBytes: 100 }, { viewState: null });
+        host.onsetviewstate = async () => {
+          throw new DOMException("full", "QuotaExceededError");
+        };
+
+        await expect(app.setViewState({ n: 1 })).rejects.toMatchObject({
+          code: -32603,
+        });
+      });
+
+      it("answers a ui/initialize that arrives during a save with that save's state", async () => {
+        const host = await connectWith({ maxBytes: 100 }, { viewState: null });
+        let finishWrite!: () => void;
+        host.onsetviewstate = () =>
+          new Promise((resolve) => (finishWrite = () => resolve({})));
+
+        const save = app.setViewState({ n: 2 });
+        const again = initialize(app);
+        await flush();
+        finishWrite();
+
+        expect((await again).hostContext.viewState).toEqual({ n: 2 });
+        await save;
+      });
+
+      it("sendHostContextChange leaves viewState out", async () => {
+        const host = await connectWith({ maxBytes: 100 }, { viewState: null });
+
+        await host.sendHostContextChange({
+          theme: "dark",
+          viewState: { n: 9 },
+        });
+        await flush();
+
+        expect(app.getHostContext()).toEqual({
+          theme: "dark",
+          viewState: null,
+        });
+      });
+    });
+
     it("setHostContext never sends viewState, and does not lose it", async () => {
       bridge.onsetviewstate = async () => ({});
       const heard: unknown[] = [];

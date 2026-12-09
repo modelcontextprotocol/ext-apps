@@ -176,6 +176,7 @@ function persistViewState(cesiumViewer: any): Promise<void> | void {
   if (!state) return;
 
   if (hostSavesViewState()) {
+    if (app.getHostCapabilities()?.viewState?.readOnly) return;
     // Don't save the placeholder view shown while waiting for the tool input:
     // restored on the next render, it would take precedence over that input.
     // hideLoading() saves once the initial view is in place.

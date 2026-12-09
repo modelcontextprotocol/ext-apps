@@ -113,7 +113,7 @@ function Host({ serversPromise }: HostProps) {
     const { id, serverInfo, tool, input } = info;
     addStoredToolCall({ id, serverUrl: serverInfo.url, serverName: serverInfo.name, toolName: tool.name, input });
     info.resultPromise.then(
-      (result) => setStoredToolCallResult(id, result),
+      (result) => setStoredToolCallResult(serverInfo.url, id, result),
       () => removeStoredToolCall(serverInfo.url, id),
     );
   };
@@ -225,8 +225,12 @@ function CallToolPanel({ serversPromise, addToolCall, initialServer, initialTool
     const url = new URL(window.location.href);
     url.searchParams.set("server", server.name);
     url.searchParams.set("tool", tool);
-    // The call is stored and restored on refresh, so don't auto-call again
-    url.searchParams.delete("call");
+    if (hasAppHtml(toolCallInfo)) {
+      // The call is stored and restored on refresh, so don't auto-call again
+      url.searchParams.delete("call");
+    } else {
+      url.searchParams.set("call", "true"); // Auto-call on refresh
+    }
     history.replaceState(null, "", url.toString());
   };
 

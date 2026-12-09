@@ -3579,7 +3579,9 @@ function saveCurrentPage() {
   if (hostSavesViewState()) {
     pageSentToHost = currentPage;
     if (hostSaveTimer) clearTimeout(hostSaveTimer);
-    hostSaveTimer = setTimeout(flushPageToHost, 300);
+    if (!app.getHostCapabilities()?.viewState?.readOnly) {
+      hostSaveTimer = setTimeout(flushPageToHost, 300);
+    }
   }
   log.info("saveCurrentPage: key=", viewUUID, "page=", currentPage);
   if (viewUUID) {

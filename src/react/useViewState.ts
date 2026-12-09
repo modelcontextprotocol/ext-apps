@@ -30,18 +30,19 @@ interface Slot<T> {
   seededFrom: App | null;
 }
 
+/** The last value changed on each app, which a remount must not go back from. */
+const latestValues = new WeakMap<App, unknown>();
+
 /** `slot` after the saved state of `app`, if any, has been taken into account. */
 function seed<T>(slot: Slot<T>, app: App | null): Slot<T> {
   if (!app || slot.seededFrom === app) {
     return slot;
   }
-  const saved = app.getHostContext()?.viewState;
-  return {
-    // What the user has already changed wins over what was saved earlier.
-    value: saved && !slot.changed ? (saved as T) : slot.value,
-    changed: slot.changed,
-    seededFrom: app,
-  };
+  const saved = latestValues.get(app) ?? app.getHostContext()?.viewState;
+  // A change made before any saved state was seen must not overwrite it.
+  return saved && !(slot.changed && slot.seededFrom)
+    ? { value: saved as T, changed: false, seededFrom: app }
+    : { ...slot, seededFrom: app };
 }
 
 /**
@@ -57,14 +58,16 @@ function seed<T>(slot: Slot<T>, app: App | null): Slot<T> {
  *
  * - **No host support**: when the host does not advertise the `viewState`
  *   capability, nothing is saved and the hook behaves like plain `useState`.
+ * - **Read-only**: when the host advertises it as `readOnly` (for example in a
+ *   shared conversation), the saved state is restored and nothing is saved.
  * - **Failed saves**: a save that the host refuses (for example because the
  *   state is larger than the host's `maxBytes`) is reported with
  *   `console.warn` and otherwise ignored; the state on screen is kept, and the
  *   next change is saved as usual.
  * - **Only changes are saved**: the initial value and the restored value are
  *   not saved by themselves.
- * - **Changes before `app` is connected** are kept: they win over the state
- *   that the host has saved, and are saved once `app` is connected.
+ * - **Changes before `app` is connected** are dropped if the host has saved
+ *   state. Otherwise they are kept, and saved once `app` is connected.
  * - **Unmount**: a save that is still waiting is sent at once when the
  *   component unmounts (unless `app` has been closed), so that the last change
  *   is not lost. If the host removes the View before the wait is over, that
@@ -148,9 +151,11 @@ export function useViewState<T extends Record<string, unknown>>(
   const { value, changed } = slot;
   useEffect(() => {
     pendingSave.current = null;
-    if (!changed || !app?.getHostCapabilities()?.viewState) {
+    const capability = app?.getHostCapabilities()?.viewState;
+    if (!changed || !app || !capability || capability.readOnly) {
       return;
     }
+    latestValues.set(app, value);
     const save = () => {
       pendingSave.current = null;
       // A closed app (for example `useApp` unmounting with us) cannot save.

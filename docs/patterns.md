@@ -519,7 +519,8 @@ if (saved?.version === 1 && typeof saved.currentPage === "number") {
 // Save as the user changes things, debounced. Each save replaces the last.
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function saveState(state: { currentPage: number }) {
-  if (!app.getHostCapabilities()?.viewState) return; // see the fallback below
+  const viewState = app.getHostCapabilities()?.viewState;
+  if (!viewState || viewState.readOnly) return; // see the fallback below
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     app.setViewState({ version: 1, ...state }).catch((err) => {
@@ -534,6 +535,7 @@ function saveState(state: { currentPage: number }) {
 - Each save replaces the saved state as a whole, and `null` clears it.
 - Save as changes happen, debounced: a View can be destroyed without warning.
 - Version the state. An older build of your View may have written it.
+- In a shared conversation, the host may hand the state to the recipient's View as `readOnly`: restore it, but don't save. Keep secrets out of it.
 - The host shows the state neither to the model nor to your server. To tell the model what the user is looking at, use {@link app!App.updateModelContext `updateModelContext`} as well.
 
 **React**: {@link @modelcontextprotocol/ext-apps/react!useViewState `useViewState`} does the restore and the debounced save. Use one such hook per View, with all the state to save in one object, because each save replaces the last. On a host that cannot save view state it behaves like plain `useState`:

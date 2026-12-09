@@ -4,11 +4,7 @@
  *
  * A real host would keep both with the conversation, on its backend.
  */
-import {
-  ProtocolError,
-  ProtocolErrorCode,
-  type CallToolResult,
-} from "@modelcontextprotocol/client";
+import type { CallToolResult } from "@modelcontextprotocol/client";
 
 const TOOL_CALLS_KEY = "basic-host:tool-calls";
 const VIEW_STATE_KEY_PREFIX = "basic-host:view-state:";
@@ -46,12 +42,14 @@ export function loadStoredToolCalls(): StoredToolCall[] {
 // Best effort: if this fails the host works as before, without persistence.
 function updateStoredToolCalls(
   update: (calls: StoredToolCall[]) => StoredToolCall[],
-): void {
+): boolean {
   try {
     const calls = update(loadStoredToolCalls());
     localStorage.setItem(TOOL_CALLS_KEY, JSON.stringify(calls));
+    return true;
   } catch (error) {
     console.warn("[HOST] Could not store tool calls:", error);
+    return false;
   }
 }
 
@@ -61,12 +59,15 @@ export function addStoredToolCall(call: StoredToolCall): void {
 
 /** Does nothing if the call was removed in the meantime. */
 export function setStoredToolCallResult(
+  serverUrl: string,
   id: string,
   result: CallToolResult,
 ): void {
-  updateStoredToolCalls((calls) =>
+  const stored = updateStoredToolCalls((calls) =>
     calls.map((call) => (call.id === id ? { ...call, result } : call)),
   );
+  // Without its result the call cannot be restored, so saves must not succeed.
+  if (!stored) removeStoredToolCall(serverUrl, id);
 }
 
 /** Removes a tool call and, with it, the state that its View saved. */
@@ -101,9 +102,8 @@ export function loadViewState(serverUrl: string, toolCallId: string): ViewState 
 
 /**
  * Replaces the saved state as a whole; `null` clears it.
- * @throws if the state is too large (`-32602`: never as given) or cannot be
- *   stored (a plain error, which reaches the View as `-32603`: not now). What
- *   was saved before then stays as it was.
+ * @throws if the state cannot be stored, which reaches the View as `-32603`
+ *   (not now). What was saved before then stays as it was.
  */
 export function saveViewState(
   serverUrl: string,
@@ -119,12 +119,5 @@ export function saveViewState(
     localStorage.removeItem(key);
     return;
   }
-  const json = JSON.stringify(state);
-  if (new TextEncoder().encode(json).length > VIEW_STATE_MAX_BYTES) {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      "View state too large",
-    );
-  }
-  localStorage.setItem(key, json);
+  localStorage.setItem(key, JSON.stringify(state));
 }

@@ -389,7 +389,8 @@ async function persistViewStateWithHost(
   // Save as the user changes things, debounced. Each save replaces the last.
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   function saveState(state: { currentPage: number }) {
-    if (!app.getHostCapabilities()?.viewState) return; // see the fallback below
+    const viewState = app.getHostCapabilities()?.viewState;
+    if (!viewState || viewState.readOnly) return; // see the fallback below
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       app.setViewState({ version: 1, ...state }).catch((err) => {

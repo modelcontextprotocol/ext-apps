@@ -780,8 +780,10 @@ interface HostCapabilities {
   updateModelContext?: SupportedContentBlockModalities;
   /** Host supports saving View state via ui/set-view-state. */
   viewState?: {
-    /** Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens. */
+    /** Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens and no optional escapes. */
     maxBytes: number;
+    /** The View gets the saved state but cannot change it, for example in a shared conversation. */
+    readOnly?: boolean;
   };
   /** Host supports receiving content messages (ui/message) from the view. */
   message?: SupportedContentBlockModalities;
@@ -1324,20 +1326,21 @@ Host behavior:
   id: 4,
   error: {
     code: -32602 | -32603,  // Invalid params: this state cannot or will not be stored | Internal error: it cannot be stored now
-    message: "View state too large" | "Storage unavailable"
+    message: "View state too large" | "View state is read-only" | "Storage unavailable"
   }
 }
 ```
 
-The View MAY send this request to save state that it wants back the next time it is rendered, for example after a page reload or when the conversation is reopened. The View MUST NOT send it unless the Host advertised `hostCapabilities.viewState`. Each request replaces the saved state as a whole: there is no merge, and no key parameter. The result is empty, and the View MUST ignore result fields that it does not know. See [View State Persistence](#view-state-persistence).
+The View MAY send this request to save state that it wants back the next time it is rendered, for example after a page reload or when the conversation is reopened. The View MUST NOT send it unless the Host advertised `hostCapabilities.viewState`, and SHOULD NOT send it if that has `readOnly: true`. Each request replaces the saved state as a whole: there is no merge, and no key parameter. The result is empty, and the View MUST ignore result fields that it does not know. See [View State Persistence](#view-state-persistence).
 
 Host behavior:
 - MUST answer with success only after that state, or a newer one from the same View, has been stored so that it survives both a reload of the View and a reload of the Host
 - MUST apply requests from one View in the order received
-- MAY coalesce requests that arrive while a write is in progress: it then stores only the newest and answers each of them with the outcome of that one write
+- MUST answer with an error when it did not advertise `hostCapabilities.viewState` to this View, and with `-32602` when it advertised `readOnly: true`
+- MAY coalesce requests that arrive while a write is in progress: it then stores only the newest and answers each of them with the outcome of that one write. It MUST first refuse those that are larger than `maxBytes`, so that they neither succeed nor make others fail
 - MUST answer with an error, and leave the saved state as it was, when it cannot or will not store the new state whole, for example when it is larger than `maxBytes`
 - SHOULD use `-32602` (Invalid params) for a state that it cannot or will not store as given, for example one that is larger than `maxBytes`, is neither an object nor `null`, or is refused by an automated scan, and `-32603` (Internal error) when it cannot store the state now, so that the View can tell "never" from "try again later"
-- MUST NOT add the saved state to the model's context, sampling requests included, or send it to the MCP server, so that a View can keep what the user has not chosen to share, such as an unsent draft
+- MUST NOT add the saved state to the model's context, sampling requests included, or send it to the MCP server, so that a View can keep what the user has not chosen to send, such as an unsent draft
 
 #### Requests (Host → App)
 
@@ -1844,9 +1847,16 @@ A View loses what it holds in memory when its iframe is destroyed: on page reloa
 
 - View state belongs to one View instance: the View that the Host renders for one tool call, whoever initiated that call (the agent, the user or the Host), however often it renders it. This section does not define View instances for Views created in any other way (for example a View that is not tied to a tool call).
 - The Host MUST derive the storage key itself, from at least the user, the user's connection to the MCP server as the Host records it (not only the server's URL), and the View instance. The key stays the same each time the Host renders that View instance. The View cannot name or influence it.
-- The Host MUST NOT hand a View state that was saved by another View instance, another server or another user.
+- The Host MUST NOT hand a View state that was saved by another View instance, another server or another user, except as Copies below allows.
 - Where the state is kept is the Host's choice. A Host MAY let it follow the user to another device.
 - These rules govern only the state saved with `ui/set-view-state`. A wider scope (per conversation, per device, per account) would be a separate capability with its own rules.
+
+**Copies:**
+
+- When the user forks, branches or edits a conversation, the View in the copy is a new View instance. It starts with `null` or, at the Host's choice, with a copy of the saved state. Later saves to one do not change the other.
+- When the user shares a conversation, the Host MAY hand the saved state to the View that it renders for another user, or hand back `null`. A Host that hands it over MUST advertise `readOnly: true` there, and SHOULD tell the user who shares that the state of Views is included.
+
+Note (non-normative): opening a View again in a way that makes a new tool call creates a new View instance. A Host that lets the user open a View from its own UI, and wants the state to last, returns to the earlier call.
 
 **Handing state back:**
 
@@ -1866,7 +1876,7 @@ A View loses what it holds in memory when its iframe is destroyed: on page reloa
 
 A View that wants the model or the MCP server to know something sends it itself, for example with `ui/update-model-context`, a tool call, or the result of a tool that it provides.
 
-Note: View state is the counterpart of the UI-only part of the OpenAI Apps SDK's [widget state](https://developers.openai.com/apps-sdk/build/state-management) (`window.openai.widgetState` and `setWidgetState()`). There, one snapshot can carry both `privateContent`, which only the UI sees, and `modelContent`, which the model sees. In MCP Apps these are two requests: `ui/set-view-state` for the former and [`ui/update-model-context`](#uiupdate-model-context) for the latter. The Host does not hand model context back to the View, so a View that needs it after a reload also keeps a copy in its view state.
+Note: View state is the counterpart of the UI-only part of the OpenAI Apps SDK's [widget state](https://developers.openai.com/plugins/build/chatgpt-ui#manage-state) (`window.openai.widgetState` and `setWidgetState()`). There, one snapshot can carry both `privateContent`, which only the UI sees, and `modelContent`, which the model sees. In MCP Apps these are two requests: `ui/set-view-state` for the former and [`ui/update-model-context`](#uiupdate-model-context) for the latter. The Host does not hand model context back to the View, so a View that needs it after a reload also keeps a copy in its view state.
 
 ### App-Provided Tools
 
@@ -2796,7 +2806,8 @@ App tools MUST be tied to the app's lifecycle:
 `ui/set-view-state` stores data written by untrusted View code and hands it back in a later session.
 
 - Hosts MUST treat saved state as opaque: store it, hand it back to that View instance, and never interpret or render it. Automated policy or content scanning is the one exception: when such a scan objects, a Host MAY refuse the save with an error (`-32602`), or evict what it has already stored, so that the next render gets `null`.
-- A View instance created for a new tool call starts with `null`, so saved state gives that View no identifier that carries from one conversation to another.
+- A View instance created for a new tool call starts with `null`, so saved state gives that View no identifier that carries from one conversation to another. Copies are the exception: a View can put an identifier in its state and read it in a fork, or as rendered for the recipient of a shared conversation.
+- The recipient of a shared conversation may see the saved state, and the View rendered for them can send it to the server as that recipient. A Host that cannot make this clear to the user who shares SHOULD hand back `null`.
 - Hosts SHOULD limit write rate and total storage per user, and refuse a write with an error rather than drop it silently.
 - Views SHOULD NOT save credentials or access tokens. Hosts SHOULD protect saved state as they protect conversation content.
 
