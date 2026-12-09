@@ -46,11 +46,11 @@ const STICKY = "<!-- apps-change-process -->";
 const STATE_RE = /<!-- apps-change-process-state: ([A-Za-z0-9+/=]+) -->/g;
 const DAY = 24 * 60 * 60 * 1000;
 const SIDES = ["host", "server"];
+// What a spec PR must fill in, by its name in the PR template.
 const FIELDS = [
-  ["problem", "Problem"],
-  ["change", "Change"],
-  ["compatibility", "Compatibility"],
-  ["security", "Security"],
+  ["motivation", "Motivation and Context"],
+  ["breakingChanges", "Breaking Changes"],
+  ["security", "Security Implications"],
 ];
 const COMMITTED = new Set(["shipped", "implementing", "intends to ship"]);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -211,11 +211,13 @@ export function parseTemplate(body, { owner, repo } = {}) {
     sides: Object.fromEntries(
       SIDES.map((side) => [side, isChecked(spec, capitalize(side))]),
     ),
-    sdkPr: prRef(fieldOf(spec, "SDK PR"), owner, repo),
+    motivation: (sectionOf(text, "Motivation and Context") ?? "").trim(),
+    breakingChanges: (sectionOf(text, "Breaking Changes") ?? "").trim(),
+    security: fieldOf(spec, "Security Implications"),
+    sdkPr: prRef(fieldOf(spec, "Reference Implementation"), owner, repo),
     positions: parsePositions(sectionOf(spec, "Implementer positions")),
-    alternatives: (sectionOf(significant, "Alternatives") ?? "").trim(),
+    rationale: (sectionOf(significant, "Rationale") ?? "").trim(),
   };
-  for (const [key, label] of FIELDS) template[key] = fieldOf(spec, label);
   return template;
 }
 
@@ -386,7 +388,7 @@ export function evaluate({ files, template, state, now }) {
   for (const [key, label] of FIELDS) check(template[key], label);
   check(
     template.sdkPr,
-    "SDK PR",
+    "Reference Implementation",
     template.sdkPr
       ? refName(template.sdkPr)
       : "link the SDK or `basic-host` PR",
@@ -408,7 +410,7 @@ export function evaluate({ files, template, state, now }) {
         : "a WG Member comments `/sponsor`",
     );
     if (!state.sponsor) labels.add(LABELS.sponsorNeeded.name);
-    check(template.alternatives, "Alternatives");
+    check(template.rationale, "Rationale");
   } else if (state.sponsor) {
     check(true, "Sponsor", userLink(state.sponsor));
   }
@@ -1110,7 +1112,9 @@ function publishedRevisions(ctx) {
 }
 
 async function checkSdkPr(ctx, ref, pr) {
-  if (!ref) return "Link the SDK or `basic-host` PR in the PR description.";
+  if (!ref) {
+    return "Link the SDK or `basic-host` PR under Reference Implementation.";
+  }
   const self = { owner: ctx.owner, repo: ctx.repo, number: pr.number };
   if (sameRepo(ref, self) && ref.number === pr.number) {
     return "The SDK PR must be separate from this spec PR.";

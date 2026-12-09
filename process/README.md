@@ -47,9 +47,9 @@ proposal on a PR. An Extension Maintainer settles disagreements.
 For a spec change:
 
 1. **Open a PR.** GitHub fills in the description from the
-   [PR template](../.github/pull_request_template.md). A spec PR MUST fill in its "Spec change"
-   section. A significant change MUST also fill in "Significant change". That description is its
-   proposal.
+   [PR template](../.github/pull_request_template.md). It's the template MCP repositories use, plus
+   two sections for spec changes. A spec PR MUST fill in "Spec change". A significant change MUST
+   also fill in "Significant change". That description is its proposal.
 2. **Find a sponsor.** A significant change MUST have a [sponsor](#sponsors) before review. Ask in
    `#mcp-apps-wg` or at a WG meeting. The sponsor comments `/sponsor` on the PR.
 3. **Implement it in the SDK or `basic-host`.** The implementation MUST be its own PR, separate

@@ -48,28 +48,35 @@ function fill({
   sides = ["Host"],
   sdk = "#50",
   rows = HOST_ROWS,
-  alternatives = "Doing nothing.",
+  rationale = "Doing nothing.",
 } = {}) {
   let body = TEMPLATE;
-  const tick = (label) => {
-    body = body.replace(`- [ ] ${label}`, `- [x] ${label}`);
+  // Fails if the template no longer has what the bot reads.
+  const replace = (from, to) => {
+    const next = body.replace(from, to);
+    assert.notEqual(next, body, `The PR template has no match for ${from}`);
+    body = next;
   };
+  const tick = (label) => replace(`- [ ] ${label}`, `- [x] ${label}`);
   if (significant) tick("Significant");
   if (editorial) tick("Editorial only");
   sides.forEach(tick);
-  for (const label of ["Problem", "Change", "Compatibility", "Security"]) {
-    body = body.replace(
-      new RegExp(`(\\*\\*${label}:\\*\\*) <!--.*?-->`),
-      `$1 ${label} text.`,
+  for (const heading of ["Motivation and Context", "Breaking Changes"]) {
+    replace(
+      new RegExp(`(## ${heading}\\r?\\n\\s*)<!--.*?-->`),
+      `$1${heading} text.`,
     );
   }
-  if (sdk) body = body.replace(/(\*\*SDK PR:\*\*) <!--.*?-->/, `$1 ${sdk}`);
-  body = body.replace(/^\|\s+\|\s+\|\s+\|\s+\|$/m, rows.join("\n"));
-  if (alternatives) {
-    body = body.replace(
-      /(### Alternatives\r?\n\r?\n)<!--[\s\S]*?-->/,
-      `$1${alternatives}`,
-    );
+  replace(
+    /(\*\*Security Implications:\*\*) <!--.*?-->/,
+    "$1 Security text.",
+  );
+  if (sdk) {
+    replace(/(\*\*Reference Implementation:\*\*) <!--.*?-->/, `$1 ${sdk}`);
+  }
+  replace(/^\|\s+\|\s+\|\s+\|\s+\|$/m, rows.join("\n"));
+  if (rationale) {
+    replace(/(### Rationale\r?\n\r?\n)<!--[\s\S]*?-->/, `$1${rationale}`);
   }
   return body;
 }
@@ -354,7 +361,8 @@ describe("parsing", () => {
     const empty = bot.parseTemplate(TEMPLATE);
     assert.equal(empty.hasSpecSection, true);
     assert.equal(empty.significant, false);
-    assert.equal(empty.problem, "");
+    assert.equal(empty.motivation, "");
+    assert.equal(empty.breakingChanges, "");
     assert.equal(empty.sdkPr, null);
     assert.deepEqual(empty.positions, []);
 
@@ -365,11 +373,12 @@ describe("parsing", () => {
     assert.equal(t.significant, true);
     assert.equal(t.editorial, false);
     assert.deepEqual(t.sides, { host: true, server: false });
-    assert.equal(t.problem, "Problem text.");
+    assert.equal(t.motivation, "Motivation and Context text.");
+    assert.equal(t.breakingChanges, "Breaking Changes text.");
     assert.equal(t.security, "Security text.");
     assert.deepEqual(t.sdkPr, { owner: OWNER, repo: REPO, number: 50 });
     assert.equal(t.positions.length, 2);
-    assert.equal(t.alternatives, "Doing nothing.");
+    assert.equal(t.rationale, "Doing nothing.");
   });
 
   test("a PR without the spec section has no template", () => {
