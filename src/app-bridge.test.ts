@@ -8,6 +8,8 @@ import { LATEST_PROTOCOL_VERSION } from "./types.js";
 import {
   AppBridge,
   buildAllowAttribute,
+  getPreferredDisplayMode,
+  getViewDisplayModes,
   getToolUiResourceUri,
   isToolVisibilityModelOnly,
   isToolVisibilityAppOnly,
@@ -161,75 +163,6 @@ describe("App <-> AppBridge integration", () => {
 
       const appCaps = bridge.getAppCapabilities();
       expect(appCaps).toEqual(appCapabilities);
-    });
-
-    it("Bridge receives the app's preferred display mode", async () => {
-      const appCapabilities = {
-        availableDisplayModes: ["inline" as const, "fullscreen" as const],
-        preferredDisplayMode: "fullscreen" as const,
-      };
-      app = new App(testAppInfo, appCapabilities, { autoResize: false });
-
-      await bridge.connect(bridgeTransport);
-      await app.connect(appTransport);
-
-      expect(bridge.getAppCapabilities()).toEqual(appCapabilities);
-    });
-
-    it("App learns from host context that its preferred display mode was applied", async () => {
-      app = new App(
-        testAppInfo,
-        {
-          availableDisplayModes: ["inline", "fullscreen"],
-          preferredDisplayMode: "fullscreen",
-        },
-        { autoResize: false },
-      );
-      const hostContext: ReturnType<App["getHostContext"]> = {
-        theme: "dark",
-        displayMode: "inline",
-        availableDisplayModes: ["inline", "fullscreen"],
-      };
-      bridge = new AppBridge(
-        createMockClient() as Client,
-        testHostInfo,
-        testHostCapabilities,
-        { hostContext },
-      );
-      bridge.addEventListener("initialized", () => {
-        const caps = bridge.getAppCapabilities();
-        const preferred = caps?.preferredDisplayMode;
-        if (
-          preferred &&
-          caps?.availableDisplayModes?.includes(preferred) &&
-          hostContext.availableDisplayModes?.includes(preferred)
-        ) {
-          bridge.setHostContext({ ...hostContext, displayMode: preferred });
-        }
-      });
-
-      await bridge.connect(bridgeTransport);
-      await app.connect(appTransport);
-      await flush();
-
-      expect(app.getHostContext()).toEqual({
-        ...hostContext,
-        displayMode: "fullscreen",
-      });
-    });
-
-    it("Bridge refuses ui/initialize when the preferred display mode is not a known mode", async () => {
-      app = new App(
-        testAppInfo,
-        { preferredDisplayMode: "not-a-mode" as never },
-        { autoResize: false },
-      );
-
-      await bridge.connect(bridgeTransport);
-      await expect(app.connect(appTransport)).rejects.toMatchObject({
-        code: -32602,
-      });
-      expect(bridge.getAppCapabilities()).toBeUndefined();
     });
 
     it("App receives initial hostContext after connect", async () => {
@@ -3146,6 +3079,87 @@ describe("isToolVisibilityAppOnly", () => {
       bridge2.oncreatesamplingmessage = undefined;
       expect(bridge2.oncreatesamplingmessage).toBeUndefined();
     });
+  });
+});
+
+describe("getViewDisplayModes", () => {
+  it("returns undefined when neither the resource nor the app declares modes", () => {
+    expect(getViewDisplayModes(undefined)).toBeUndefined();
+    expect(getViewDisplayModes({}, {})).toBeUndefined();
+  });
+
+  it("prefers the resource's list over the app's, even an empty one", () => {
+    const app = { availableDisplayModes: ["inline" as const] };
+    expect(
+      getViewDisplayModes({ availableDisplayModes: ["fullscreen"] }, app),
+    ).toEqual(["fullscreen"]);
+    expect(getViewDisplayModes({ availableDisplayModes: [] }, app)).toEqual([]);
+  });
+
+  it("falls back to the app's list when the resource has no list", () => {
+    const app = { availableDisplayModes: ["pip" as const] };
+    expect(getViewDisplayModes({ prefersBorder: true }, app)).toEqual(["pip"]);
+    expect(
+      getViewDisplayModes({ availableDisplayModes: "inline" as never }, app),
+    ).toEqual(["pip"]);
+  });
+
+  it("leaves out values that it does not know", () => {
+    expect(
+      getViewDisplayModes({
+        availableDisplayModes: ["split", "inline", 1, null] as never,
+      }),
+    ).toEqual(["inline"]);
+  });
+});
+
+describe("getPreferredDisplayMode", () => {
+  const host = ["inline", "fullscreen"] as const;
+
+  it("returns a preference that the host offers and the resource lists", () => {
+    expect(
+      getPreferredDisplayMode(
+        {
+          availableDisplayModes: ["inline", "fullscreen"],
+          preferredDisplayMode: "fullscreen",
+        },
+        host,
+      ),
+    ).toBe("fullscreen");
+  });
+
+  it("returns the preference of a resource that lists no modes", () => {
+    expect(
+      getPreferredDisplayMode({ preferredDisplayMode: "fullscreen" }, host),
+    ).toBe("fullscreen");
+  });
+
+  it("does not infer a preference from the list", () => {
+    expect(getPreferredDisplayMode(undefined, host)).toBeUndefined();
+    expect(
+      getPreferredDisplayMode({ availableDisplayModes: ["fullscreen"] }, host),
+    ).toBeUndefined();
+  });
+
+  it("ignores a preference that the resource's list lacks", () => {
+    expect(
+      getPreferredDisplayMode(
+        {
+          availableDisplayModes: ["inline"],
+          preferredDisplayMode: "fullscreen",
+        },
+        host,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("ignores a preference that the host does not offer or know", () => {
+    expect(
+      getPreferredDisplayMode({ preferredDisplayMode: "pip" }, host),
+    ).toBeUndefined();
+    expect(
+      getPreferredDisplayMode({ preferredDisplayMode: "split" as never }, host),
+    ).toBeUndefined();
   });
 });
 

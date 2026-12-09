@@ -384,6 +384,25 @@ export type ReadResourceCallback = McpUiReadResourceCallback;
  * );
  * ```
  *
+ * @example With display modes
+ * ```ts source="./index.examples.ts#registerAppResource_withDisplayModes"
+ * registerAppResource(server, "Map", "ui://map/view.html", {}, async () => ({
+ *   contents: [
+ *     {
+ *       uri: "ui://map/view.html",
+ *       mimeType: RESOURCE_MIME_TYPE,
+ *       text: mapHtml,
+ *       _meta: {
+ *         ui: {
+ *           availableDisplayModes: ["inline", "fullscreen"],
+ *           preferredDisplayMode: "fullscreen", // A hint: hosts may ignore it
+ *         },
+ *       },
+ *     },
+ *   ],
+ * }));
+ * ```
+ *
  * @example With stable origin for external API CORS allowlists
  * ```ts source="./index.examples.ts#registerAppResource_withDomain"
  * // Computes a stable origin from an MCP server URL for hosting in Claude.

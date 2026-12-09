@@ -35,7 +35,7 @@
           "additionalProperties": false
         },
         "availableDisplayModes": {
-          "description": "Display modes the app supports.",
+          "description": "Display modes the app supports. Deprecated: declare `_meta.ui.availableDisplayModes` on the UI resource.",
           "type": "array",
           "items": {
             "anyOf": [
@@ -54,23 +54,6 @@
             ],
             "description": "Display mode for UI presentation."
           }
-        },
-        "preferredDisplayMode": {
-          "description": "Display mode in which the app prefers to be first shown.\n\nA hint: the host chooses how it first shows the app and may ignore this value. The app reads the mode it is displayed in from `hostContext.displayMode`. Must also be listed in `availableDisplayModes`.",
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "inline"
-            },
-            {
-              "type": "string",
-              "const": "fullscreen"
-            },
-            {
-              "type": "string",
-              "const": "pip"
-            }
-          ]
         }
       },
       "additionalProperties": false
@@ -2638,7 +2621,7 @@
                   "additionalProperties": false
                 },
                 "availableDisplayModes": {
-                  "description": "Display modes the app supports.",
+                  "description": "Display modes the app supports. Deprecated: declare `_meta.ui.availableDisplayModes` on the UI resource.",
                   "type": "array",
                   "items": {
                     "anyOf": [
@@ -2657,23 +2640,6 @@
                     ],
                     "description": "Display mode for UI presentation."
                   }
-                },
-                "preferredDisplayMode": {
-                  "description": "Display mode in which the app prefers to be first shown.\n\nA hint: the host chooses how it first shows the app and may ignore this value. The app reads the mode it is displayed in from `hostContext.displayMode`. Must also be listed in `availableDisplayModes`.",
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "const": "inline"
-                    },
-                    {
-                      "type": "string",
-                      "const": "fullscreen"
-                    },
-                    {
-                      "type": "string",
-                      "const": "pip"
-                    }
-                  ]
                 }
               },
               "additionalProperties": false,
@@ -4365,6 +4331,44 @@
         "prefersBorder": {
           "description": "Visual boundary preference - true if view prefers a visible border.\n\nBoolean requesting whether a visible border and background is provided by the host. Specifying an explicit value for this is recommended because hosts' defaults may vary.\n\n- `true`: request visible border + background\n- `false`: request no visible border + background\n- omitted: host decides border",
           "type": "boolean"
+        },
+        "availableDisplayModes": {
+          "description": "Display modes the view supports.\n\nTakes precedence over the deprecated `appCapabilities.availableDisplayModes`.\nTo ignore unknown modes as the specification requires, read it with the SDK's\n`getViewDisplayModes()`: `McpUiResourceMetaSchema` rejects the whole object for one.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "inline"
+              },
+              {
+                "type": "string",
+                "const": "fullscreen"
+              },
+              {
+                "type": "string",
+                "const": "pip"
+              }
+            ],
+            "description": "Display mode for UI presentation."
+          }
+        },
+        "preferredDisplayMode": {
+          "description": "Display mode in which the view prefers to be first shown.\n\nA hint: the host may ignore it. The view reads the mode it is displayed in from `hostContext.displayMode`. Must be listed in `availableDisplayModes`, if that is set.",
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "inline"
+            },
+            {
+              "type": "string",
+              "const": "fullscreen"
+            },
+            {
+              "type": "string",
+              "const": "pip"
+            }
+          ]
         }
       },
       "additionalProperties": false

@@ -609,19 +609,18 @@ export const McpUiAppCapabilitiesSchema = z.object({
     })
     .optional()
     .describe("App exposes MCP-style tools that the host can call."),
-  /** @description Display modes the app supports. */
+  /**
+   * @description Display modes the app supports. Deprecated: declare `_meta.ui.availableDisplayModes` on the UI resource.
+   * @deprecated Declare {@link McpUiResourceMeta `_meta.ui.availableDisplayModes`} on the UI resource,
+   * which hosts read before they render the view. Until this field is removed, keep sending the same
+   * list here for hosts that do not read the resource's.
+   */
   availableDisplayModes: z
     .array(McpUiDisplayModeSchema)
     .optional()
-    .describe("Display modes the app supports."),
-  /**
-   * @description Display mode in which the app prefers to be first shown.
-   *
-   * A hint: the host chooses how it first shows the app and may ignore this value. The app reads the mode it is displayed in from `hostContext.displayMode`. Must also be listed in `availableDisplayModes`.
-   */
-  preferredDisplayMode: McpUiDisplayModeSchema.optional().describe(
-    "Display mode in which the app prefers to be first shown.\n\nA hint: the host chooses how it first shows the app and may ignore this value. The app reads the mode it is displayed in from `hostContext.displayMode`. Must also be listed in `availableDisplayModes`.",
-  ),
+    .describe(
+      "Display modes the app supports. Deprecated: declare `_meta.ui.availableDisplayModes` on the UI resource.",
+    ),
 });
 
 /**
@@ -687,6 +686,27 @@ export const McpUiResourceMetaSchema = z.object({
     .describe(
       "Visual boundary preference - true if view prefers a visible border.\n\nBoolean requesting whether a visible border and background is provided by the host. Specifying an explicit value for this is recommended because hosts' defaults may vary.\n\n- `true`: request visible border + background\n- `false`: request no visible border + background\n- omitted: host decides border",
     ),
+  /**
+   * @description Display modes the view supports.
+   *
+   * Takes precedence over the deprecated `appCapabilities.availableDisplayModes`.
+   * To ignore unknown modes as the specification requires, read it with the SDK's
+   * `getViewDisplayModes()`: `McpUiResourceMetaSchema` rejects the whole object for one.
+   */
+  availableDisplayModes: z
+    .array(McpUiDisplayModeSchema)
+    .optional()
+    .describe(
+      "Display modes the view supports.\n\nTakes precedence over the deprecated `appCapabilities.availableDisplayModes`.\nTo ignore unknown modes as the specification requires, read it with the SDK's\n`getViewDisplayModes()`: `McpUiResourceMetaSchema` rejects the whole object for one.",
+    ),
+  /**
+   * @description Display mode in which the view prefers to be first shown.
+   *
+   * A hint: the host may ignore it. The view reads the mode it is displayed in from `hostContext.displayMode`. Must be listed in `availableDisplayModes`, if that is set.
+   */
+  preferredDisplayMode: McpUiDisplayModeSchema.optional().describe(
+    "Display mode in which the view prefers to be first shown.\n\nA hint: the host may ignore it. The view reads the mode it is displayed in from `hostContext.displayMode`. Must be listed in `availableDisplayModes`, if that is set.",
+  ),
 });
 
 /**

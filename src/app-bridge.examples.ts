@@ -12,8 +12,57 @@ import type {
   CreateMessageRequest,
   CreateMessageResult,
 } from "@modelcontextprotocol/server";
-import { AppBridge, PostMessageTransport } from "./app-bridge.js";
-import type { McpUiDisplayMode, McpUiHostContext } from "./types.js";
+import {
+  AppBridge,
+  PostMessageTransport,
+  getPreferredDisplayMode,
+  getViewDisplayModes,
+} from "./app-bridge.js";
+import type { McpUiDisplayMode, McpUiResourceMeta } from "./types.js";
+
+/**
+ * Example: Grant only the display modes that the View declares.
+ */
+function getViewDisplayModes_grantRequest(
+  bridge: AppBridge,
+  resourceUiMeta: McpUiResourceMeta | undefined,
+  hostModes: McpUiDisplayMode[],
+  currentDisplayMode: McpUiDisplayMode,
+) {
+  //#region getViewDisplayModes_grantRequest
+  bridge.onrequestdisplaymode = async ({ mode }) => {
+    const viewModes = getViewDisplayModes(
+      resourceUiMeta,
+      bridge.getAppCapabilities(),
+    );
+    if (hostModes.includes(mode) && (viewModes?.includes(mode) ?? true)) {
+      currentDisplayMode = mode;
+    }
+    return { mode: currentDisplayMode };
+  };
+  //#endregion getViewDisplayModes_grantRequest
+}
+
+/**
+ * Example: Start the View in its preferred display mode.
+ */
+function getPreferredDisplayMode_initialContext(
+  mcpClient: Client,
+  resourceUiMeta: McpUiResourceMeta | undefined,
+) {
+  //#region getPreferredDisplayMode_initialContext
+  const availableDisplayModes: McpUiDisplayMode[] = ["inline", "fullscreen"];
+  const displayMode =
+    getPreferredDisplayMode(resourceUiMeta, availableDisplayModes) ?? "inline";
+
+  const bridge = new AppBridge(
+    mcpClient,
+    { name: "MyHost", version: "1.0.0" },
+    { openLinks: {} },
+    { hostContext: { displayMode, availableDisplayModes } },
+  );
+  //#endregion getPreferredDisplayMode_initialContext
+}
 
 /**
  * Example: Basic usage of the AppBridge class with PostMessageTransport.
@@ -93,34 +142,6 @@ function AppBridge_getAppCapabilities_checkAfterInit(bridge: AppBridge) {
     }
   };
   //#endregion AppBridge_getAppCapabilities_checkAfterInit
-}
-
-/**
- * Example: Apply the View's preferred display mode.
- */
-function AppBridge_getAppCapabilities_preferredDisplayMode(
-  bridge: AppBridge,
-  hostContext: McpUiHostContext,
-) {
-  //#region AppBridge_getAppCapabilities_preferredDisplayMode
-  let applied = false;
-  bridge.addEventListener("initialized", () => {
-    // The preference is for how the View is first shown: apply it once.
-    if (applied) return;
-    applied = true;
-
-    const caps = bridge.getAppCapabilities();
-    const preferred = caps?.preferredDisplayMode;
-    // A hint: only for a mode that both the View and the host support.
-    if (
-      preferred &&
-      caps.availableDisplayModes?.includes(preferred) &&
-      hostContext.availableDisplayModes?.includes(preferred)
-    ) {
-      bridge.setHostContext({ ...hostContext, displayMode: preferred });
-    }
-  });
-  //#endregion AppBridge_getAppCapabilities_preferredDisplayMode
 }
 
 /**

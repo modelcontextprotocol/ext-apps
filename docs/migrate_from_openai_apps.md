@@ -37,13 +37,15 @@ The server-side changes involve updating metadata structure and using helper fun
 
 ### Resource Metadata
 
-| OpenAI                                | MCP Apps                 | Notes                                                                   |
-| ------------------------------------- | ------------------------ | ----------------------------------------------------------------------- |
-| `_meta["openai/widgetCSP"]`           | `_meta.ui.csp`           | See [CSP field mapping](#csp-field-mapping) below                       |
-| —                                     | `_meta.ui.permissions`   | MCP adds: permissions for camera, microphone, geolocation, clipboard    |
-| `_meta["openai/widgetDomain"]`        | `_meta.ui.domain`        | Dedicated sandbox origin                                                |
-| `_meta["openai/widgetPrefersBorder"]` | `_meta.ui.prefersBorder` | Visual boundary preference                                              |
-| `_meta["openai/widgetDescription"]`   | —                        | Not yet implemented; use `app.updateModelContext()` for dynamic context |
+| OpenAI                                     | MCP Apps                         | Notes                                                                                                                                    |
+| ------------------------------------------ | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `_meta["openai/widgetCSP"]`                | `_meta.ui.csp`                   | See [CSP field mapping](#csp-field-mapping) below                                                                                        |
+| —                                          | `_meta.ui.permissions`           | MCP adds: permissions for camera, microphone, geolocation, clipboard                                                                     |
+| `_meta["openai/widgetDomain"]`             | `_meta.ui.domain`                | Dedicated sandbox origin                                                                                                                 |
+| `_meta["openai/widgetPrefersBorder"]`      | `_meta.ui.prefersBorder`         | Visual boundary preference                                                                                                               |
+| `_meta["openai/ui"].availableDisplayModes` | `_meta.ui.availableDisplayModes` | Display modes the View supports ([OpenAI MCP extensions](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#display-modes)) |
+| `_meta["openai/ui"].preferredDisplayMode`  | `_meta.ui.preferredDisplayMode`  | Initial display mode; a hint that hosts may ignore                                                                                       |
+| `_meta["openai/widgetDescription"]`        | —                                | Not yet implemented; use `app.updateModelContext()` for dynamic context                                                                  |
 
 ### Resource MIME Type
 
@@ -265,9 +267,6 @@ Client-side migration involves replacing the implicit `window.openai` global wit
 | -------------------------------------------------- | --------------------------------------------------------- | ----------------------------------- |
 | `await window.openai.requestDisplayMode({ mode })` | `await app.requestDisplayMode({ mode })`                  | Same API                            |
 | —                                                  | Check `app.getHostContext()?.availableDisplayModes` first | MCP lets you check what's available |
-| `_meta["openai/ui"].preferredDisplayMode`          | `preferredDisplayMode` in the `App` capabilities          | A hint; see below                   |
-
-`_meta["openai/ui"].preferredDisplayMode` comes from OpenAI's [MCP extensions](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#display-modes), where it is set on the UI resource. In MCP Apps the View declares the preference itself when it connects (`new App(appInfo, { availableDisplayModes, preferredDisplayMode })`), and the host may ignore it.
 
 ### Size Reporting
 
