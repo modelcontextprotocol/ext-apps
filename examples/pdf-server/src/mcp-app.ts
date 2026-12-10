@@ -3888,7 +3888,7 @@ document.addEventListener("keydown", (e) => {
   }
 
   // Ctrl/Cmd+Z: undo, Ctrl/Cmd+Shift+Z: redo
-  if ((e.ctrlKey || e.metaKey) && e.key === "z") {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     // Don't intercept when typing in inputs
     if (
       document.activeElement instanceof HTMLInputElement ||
