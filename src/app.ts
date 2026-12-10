@@ -2176,17 +2176,16 @@ export class App extends Protocol<BaseContext> {
    * ```
    */
   setupSizeChangedNotifications() {
-    let scheduled = false;
+    let frameId: number | undefined;
     let lastWidth = 0;
     let lastHeight = 0;
 
     const sendBodySizeChanged = () => {
-      if (scheduled) {
+      if (frameId !== undefined) {
         return;
       }
-      scheduled = true;
-      requestAnimationFrame(() => {
-        scheduled = false;
+      frameId = requestAnimationFrame(() => {
+        frameId = undefined;
         const html = document.documentElement;
 
         // Measure actual content height by temporarily overriding html sizing.
@@ -2200,9 +2199,56 @@ export class App extends Protocol<BaseContext> {
         // to clamp scrollLeft on any horizontal scroll containers to 0, permanently
         // destroying their scroll positions.
         const originalHeight = html.style.height;
+        const originalPosition = html.style.position;
         html.style.height = "max-content";
-        const height = Math.ceil(html.getBoundingClientRect().height);
+        // Resolve viewport-positioned portals against intrinsic content while measuring.
+        // Otherwise percentage offsets grow with each host resize and prevent shrinkage.
+        if (getComputedStyle(html).position === "static")
+          html.style.position = "relative";
+        const body = document.body;
+        const rootRect = html.getBoundingClientRect();
+        let overflowHeight = 0;
+        for (const element of Array.from(body.querySelectorAll("*"))) {
+          const style = getComputedStyle(element);
+          if (style.position !== "absolute" || style.visibility !== "visible")
+            continue;
+          const rect = element.getBoundingClientRect();
+          // Screen-reader-only nodes must not turn their offscreen position into app height.
+          if (
+            rect.width <= 1 &&
+            rect.height <= 1 &&
+            ["hidden", "clip"].includes(style.overflowY)
+          )
+            continue;
+          let bottom = rect.bottom;
+          let fixed = false;
+          for (
+            let ancestor = element.parentElement;
+            ancestor;
+            ancestor = ancestor.parentElement
+          ) {
+            const ancestorStyle = getComputedStyle(ancestor);
+            if (ancestorStyle.position === "fixed") {
+              fixed = true;
+              break;
+            }
+            if (
+              ["hidden", "clip", "auto", "scroll"].includes(
+                ancestorStyle.overflowY,
+              )
+            ) {
+              bottom = Math.min(
+                bottom,
+                ancestor.getBoundingClientRect().bottom,
+              );
+            }
+          }
+          if (!fixed)
+            overflowHeight = Math.max(overflowHeight, bottom - rootRect.top);
+        }
+        const height = Math.ceil(Math.max(rootRect.height, overflowHeight));
         html.style.height = originalHeight;
+        html.style.position = originalPosition;
 
         const width = Math.ceil(window.innerWidth);
 
@@ -2222,7 +2268,20 @@ export class App extends Protocol<BaseContext> {
     resizeObserver.observe(document.documentElement);
     resizeObserver.observe(document.body);
 
-    return () => resizeObserver.disconnect();
+    // Portals can be inserted, removed, or toggled without a box resize.
+    // Observe only the body so the temporary html height does not reschedule us.
+    const mutationObserver = new MutationObserver(sendBodySizeChanged);
+    mutationObserver.observe(document.body, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+
+    return () => {
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+      if (frameId !== undefined) cancelAnimationFrame(frameId);
+    };
   }
 
   /**
