@@ -1,6 +1,6 @@
 {
   "name": "@modelcontextprotocol/server-lazy-auth",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "type": "module",
   "description": "MCP App example demonstrating lazy (on-demand) OAuth: public tools work unauthenticated, protected tools return 401 + WWW-Authenticate so the host runs the OAuth flow only when needed",
   "repository": {
@@ -27,7 +27,7 @@
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.1.0",
     "@modelcontextprotocol/node": "2.0.0",
-    "@modelcontextprotocol/server": "2.0.0",
+    "@modelcontextprotocol/server": "2.3.1",
     "cors": "^2.8.5",
     "express": "^5.1.0",
     "jose": "^6.0.0",
