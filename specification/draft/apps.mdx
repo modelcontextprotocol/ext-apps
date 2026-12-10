@@ -349,6 +349,15 @@ interface McpUiToolMeta {
    * - "app": Tool callable by the app from this server only
    */
   visibility?: Array<"model" | "app">;
+  /** Ways for the user to open this tool's View from the Host's own UI. See Entrypoints below. */
+  entrypoints?: McpUiEntrypoint[];
+}
+
+interface McpUiEntrypoint {
+  /** Kind of entrypoint. This specification defines "global" and "thread". */
+  type: string;
+  /** The definition of a type can add fields. */
+  [key: string]: unknown;
 }
 
 interface Tool {
@@ -419,6 +428,106 @@ Example (app-only tool, hidden from model):
 - **tools/list behavior:** Host MUST NOT include tools in the agent's tool list when their visibility does not include `"model"` (e.g., `visibility: ["app"]`)
 - **tools/call behavior:** Host MUST reject `tools/call` requests from apps for tools that don't include `"app"` in visibility
 - Cross-server tool calls are always blocked for app-only tools
+- `visibility` governs calls from the agent and from apps, not the call that Host makes when the user opens an entrypoint (see Entrypoints)
+
+#### Entrypoints:
+
+A View is normally created when the agent calls its tool. With `entrypoints`, a Server marks a tool whose View the user can also open directly from the Host's own UI.
+
+_Note (non-normative): prior art._ This section builds on the entrypoints of OpenAI's [MCP extensions](https://github.com/openai/mcp-extensions/blob/39f91ad0bdf1435aadb879172ab2467d0e97cead/docs/spec.md#mcp-app-entrypoints) specification, which declares the same list of typed objects under `_meta["openai/ui"].entrypoints`. A Server can declare both keys. Not defined here: its `"file"` type, deep links into a global entrypoint, and an order of precedence for an entrypoint's icon.
+
+This specification defines two types:
+
+| `type`     | The user opens the View...                    | Arguments of the call |
+| ---------- | --------------------------------------------- | --------------------- |
+| `"global"` | as a starting point, e.g. from a list of apps | `{}`                  |
+| `"thread"` | inside the conversation that they are in      | `{}`                  |
+
+The type `"file"` is reserved for a future revision, for a View that opens files of some kinds.
+
+Example (tool that the user can open directly):
+
+```json
+{
+  "name": "open_inbox",
+  "title": "Inbox",
+  "description": "Show the user's inbox",
+  "inputSchema": { "type": "object" },
+  "annotations": { "readOnlyHint": true },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://mail-server/inbox",
+      "entrypoints": [{ "type": "global" }]
+    }
+  }
+}
+```
+
+- `entrypoints` is a list of objects, each with a `type`. It has an effect only on a tool that declares a UI resource
+- A tool MAY declare several types. Declaring the same `"global"` or `"thread"` entry twice is the same as declaring it once
+- A `type` without a `/` is reserved for this specification. A Host that defines its own SHOULD prefix it with a reversed domain name that it owns (e.g., `com.example/custom`)
+- Host reads the entries one by one. It MUST ignore an entry whose `type` it does not support or that is malformed (not an object with a string `type`, or not as its type requires), and MUST NOT reject the other entries or the tool because of it
+- "Conversation" below means one sequence of messages and tool calls between a user and the agent, which other documents and some Hosts call a thread. The type is named `"thread"` to match prior art
+
+The rules that follow apply to every type. The subsection of each type adds its own.
+
+**Server behavior:**
+
+- On success, a call made to open an entrypoint MUST return a result from which the View can render
+- Such a call SHOULD NOT change anything: opening a View is not a request to act. If every call of the tool is read-only, the Server SHOULD say so with `annotations.readOnlyHint: true`
+- Server MUST NOT assume that the result stays out of the model's context
+- The tool remains an ordinary tool. The agent can still call it, with or without arguments, as `visibility` allows
+
+**Host behavior:**
+
+- Host MAY offer entrypoints anywhere in its own UI, and MAY leave any of them out. It SHOULD label each with the tool's display name (`title`, then `annotations.title`, then `name`), and MAY show the tool's `icons` and `description`
+- Host MUST NOT open as an entrypoint a tool that its Server has not declared as one, with a type that Host supports: without the declaration, nothing says which arguments the tool accepts
+- Host MUST NOT offer or open an entrypoint of a tool that it would not otherwise allow to be called for that user
+- To open an entrypoint, Host calls the tool with the arguments that the type defines, or asks the agent to make that call, and renders the View as for any other tool call (see Lifecycle)
+- Host MUST NOT open an entrypoint except on a user action in Host's own UI; building or previewing the list does not count, and a View or Server cannot trigger it. Following a link in content that Host displays, or one passed to `ui/open-link`, is not such an action. Host MAY still prefetch the UI resource (see Behavior), and a View's own `tools/call` of the tool is governed by Visibility
+- A page reload or a restored session is not a user action: Host MAY show the result that it kept instead of calling the tool again, but only to the same user, and only while that user can still call the Server's tools. Whether opening an entrypoint again makes a new call or returns to the View of an earlier one is up to Host
+- `visibility` does not apply to the call that Host makes to open an entrypoint, so a tool with `visibility: ["app"]` can be opened by the user and stay hidden from the agent. A Host that can only open entrypoints through the agent MUST leave out a tool whose `visibility` lacks `"model"`
+- The title, description and icons are chosen by the Server and appear in Host's own UI, where they can imitate the Host or another Server. Host SHOULD show which Server each entrypoint comes from, and SHOULD treat a new or changed entrypoint as it treats a new tool. Core MCP's precautions for `icons` apply
+- This section changes nothing in how a Host enables tools or handles consent for tool calls. Whether the user action also counts as consent is for the Host to decide
+
+**View behavior:**
+
+- View SHOULD render from the tool result that Host sends it (`ui/notifications/tool-result`), without calling the tool again
+
+_Note (non-normative):_ what a Host keeps for a tool call, such as its result or state that its View saved, does not carry over to a new call. A Host that wants it to last when the user opens an entrypoint again returns to the earlier call.
+
+##### `"global"`
+
+```typescript
+interface McpUiGlobalEntrypoint {
+  type: "global";
+}
+```
+
+The View is a useful starting point, with no earlier tool call or message from the agent, and is not opened from within a conversation. A list of apps is the typical place for it.
+
+- **Server:** The tool MUST accept empty arguments (`{}`), so its `inputSchema` has no required properties
+- **Host:** Host opens the entrypoint with `{}` as arguments. It MAY leave out a tool whose `inputSchema` has required properties
+- **Host:** Whether Host starts a conversation for the View, and which conversation the View's `ui/message` and `ui/update-model-context` requests then reach, is up to Host
+- **View:** View MUST NOT assume that it gets a new conversation or a new View each time it is opened, nor that it returns to an earlier one
+
+_Note (non-normative):_ Hosts differ here. One may start a new conversation, with a new View, each time the user opens the entrypoint. Another may give the entrypoint a conversation of its own and return to it: the prior art speaks of "the global entrypoint's thread".
+
+##### `"thread"`
+
+```typescript
+interface McpUiThreadEntrypoint {
+  type: "thread";
+}
+```
+
+The View is useful inside a conversation that already exists, for instance in a panel or a tab beside it. The user opens it from within that conversation, and it belongs to that conversation.
+
+- **Server:** The tool MUST accept empty arguments (`{}`), so its `inputSchema` has no required properties. The call carries nothing that identifies the conversation
+- **Host:** Host offers the entrypoint inside a conversation, and opens it with `{}` as arguments
+- **Host:** The tool call and its result belong to the conversation in which the user opened the entrypoint. Host MAY add them to that conversation's context, and MUST NOT add them to another conversation's
+- **Host:** `ui/message` and `ui/update-model-context` requests from the View MUST reach that conversation and no other
+- **Host:** Each conversation has its own View. Host MUST NOT show in one conversation a View, or a tool result, that was opened from this entrypoint in another: opening it there is a new call
 
 #### Benefits:
 
@@ -2701,6 +2810,13 @@ App tools MUST be tied to the app's lifecycle:
 - Tools automatically disappear when app iframe is torn down
 - Hosts MUST NOT persist app tool registrations across sessions
 - Calling a tool from a closed app MUST return an error
+
+#### 6. Entrypoints
+
+An entrypoint puts a Server's tool in the Host's own UI.
+
+- **Imitation:** An entrypoint's title, description and icons are Server content. Hosts SHOULD show which Server each entrypoint comes from
+- **Unrequested calls:** Opening an entrypoint is a tool call. Hosts MUST make it only on a user action in their own UI (see Entrypoints), never because a View, a Server or displayed content asked for it
 
 ### Other risks
 

@@ -123,6 +123,18 @@ export type McpUiToolVisibilitySchemaInferredType = z.infer<
   typeof generated.McpUiToolVisibilitySchema
 >;
 
+export type McpUiEntrypointSchemaInferredType = z.infer<
+  typeof generated.McpUiEntrypointSchema
+>;
+
+export type McpUiGlobalEntrypointSchemaInferredType = z.infer<
+  typeof generated.McpUiGlobalEntrypointSchema
+>;
+
+export type McpUiThreadEntrypointSchemaInferredType = z.infer<
+  typeof generated.McpUiThreadEntrypointSchema
+>;
+
 export type McpUiToolMetaSchemaInferredType = z.infer<
   typeof generated.McpUiToolMetaSchema
 >;
@@ -302,6 +314,20 @@ expectType<spec.McpUiToolVisibility>(
 );
 expectType<McpUiToolVisibilitySchemaInferredType>(
   {} as spec.McpUiToolVisibility,
+);
+expectType<spec.McpUiEntrypoint>({} as McpUiEntrypointSchemaInferredType);
+expectType<McpUiEntrypointSchemaInferredType>({} as spec.McpUiEntrypoint);
+expectType<spec.McpUiGlobalEntrypoint>(
+  {} as McpUiGlobalEntrypointSchemaInferredType,
+);
+expectType<McpUiGlobalEntrypointSchemaInferredType>(
+  {} as spec.McpUiGlobalEntrypoint,
+);
+expectType<spec.McpUiThreadEntrypoint>(
+  {} as McpUiThreadEntrypointSchemaInferredType,
+);
+expectType<McpUiThreadEntrypointSchemaInferredType>(
+  {} as spec.McpUiThreadEntrypoint,
 );
 expectType<spec.McpUiToolMeta>({} as McpUiToolMetaSchemaInferredType);
 expectType<McpUiToolMetaSchemaInferredType>({} as spec.McpUiToolMeta);
