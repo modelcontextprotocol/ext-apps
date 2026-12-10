@@ -1,3 +1,4 @@
+import { McpServer } from "@modelcontextprotocol/server";
 import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { Server, type ServerCapabilities } from "@modelcontextprotocol/server";
@@ -241,6 +242,46 @@ describe("App <-> AppBridge integration", () => {
       expect(receivedResults[0]).toEqual({
         content: [{ type: "text", text: "Weather: Sunny" }],
       });
+    });
+
+    it("preserves tool-result metadata alongside content in the view", async () => {
+      const received: unknown[] = [];
+      app.ontoolresult = (params) => {
+        received.push(params);
+      };
+      await app.connect(appTransport);
+      const result = {
+        content: [{ type: "text" as const, text: "Summary for the model" }],
+        structuredContent: { count: 1 },
+        _meta: {
+          "example/view-state": {
+            selectedId: "row-1",
+            rows: [{ id: "row-1" }],
+          },
+        },
+      };
+      const server = new McpServer({
+        name: "metadata-server",
+        version: "1.0.0",
+      });
+      const client = new Client({ name: "metadata-host", version: "1.0.0" });
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      server.registerTool("metadata", { inputSchema: {} }, async () => result);
+      await server.connect(serverTransport);
+      try {
+        await client.connect(clientTransport);
+        const toolResult = await client.callTool({
+          name: "metadata",
+          arguments: {},
+        });
+        await bridge.sendToolResult(toolResult);
+      } finally {
+        await client.close();
+        await server.close();
+      }
+      await flush();
+      expect(received).toEqual([result]);
     });
 
     it("sendToolCancelled triggers app.ontoolcancelled", async () => {
