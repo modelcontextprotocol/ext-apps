@@ -212,6 +212,16 @@ export interface McpUiMessageRequest {
     role: "user";
     /** @description Message content blocks (text, image, etc.). */
     content: ContentBlock[];
+    _meta?: {
+      /** @description Delivery options for hosts that advertise `messageOptions`. */
+      ui?: {
+        /** @description Conversation to use. Defaults to the one containing the View. */
+        target?: "active" | "new";
+        /** @description Send immediately (default) or leave an editable draft (false). */
+        send?: boolean;
+      };
+      [key: string]: unknown;
+    };
   };
 }
 
@@ -521,6 +531,8 @@ export interface McpUiHostCapabilities {
   updateModelContext?: McpUiSupportedContentBlockModalities;
   /** @description Host supports receiving content messages (ui/message) from the view. */
   message?: McpUiSupportedContentBlockModalities;
+  /** @description Host supports drafts and new conversations via `ui/message` params._meta.ui. */
+  messageOptions?: {};
   /**
    * @description Host supports LLM sampling (sampling/createMessage) from the view.
    * Mirrors the MCP `ClientCapabilities.sampling` shape so hosts can pass it through.

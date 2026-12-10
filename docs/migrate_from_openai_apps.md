@@ -253,6 +253,15 @@ Client-side migration involves replacing the implicit `window.openai` global wit
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------- |
 | `await window.openai.sendFollowUpMessage({ prompt })` | `await app.sendMessage({ role: "user", content: [{ type: "text", text: prompt }] })` | MCP uses structured content array |
 
+The draft MCP Apps spec maps the [OpenAI message extension](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#prompt-target-and-send-behavior) to two MCP Apps fields.
+
+| OpenAI                                            | MCP Apps (draft)                  |
+| ------------------------------------------------- | --------------------------------- |
+| `hostCapabilities.experimental["openai/message"]` | `hostCapabilities.messageOptions` |
+| `params._meta["openai/message"]`                  | `params._meta.ui`                 |
+
+Keep `target` and `send` together in the options object. Use the key advertised by the host. If neither capability is present, disable the draft and new conversation actions. Omitting the options would send the message in the current conversation.
+
 ### External Links
 
 | OpenAI                                       | MCP Apps                            | Notes                                |

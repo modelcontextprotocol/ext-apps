@@ -520,6 +520,12 @@
           },
           "additionalProperties": false
         },
+        "messageOptions": {
+          "description": "Host supports drafts and new conversations via `ui/message` params._meta.ui.",
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
         "sampling": {
           "description": "Host supports LLM sampling (sampling/createMessage) from the view.\nMirrors the MCP `ClientCapabilities.sampling` shape so hosts can pass it through.",
           "type": "object",
@@ -2931,6 +2937,12 @@
               },
               "additionalProperties": false
             },
+            "messageOptions": {
+              "description": "Host supports drafts and new conversations via `ui/message` params._meta.ui.",
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            },
             "sampling": {
               "description": "Host supports LLM sampling (sampling/createMessage) from the view.\nMirrors the MCP `ClientCapabilities.sampling` shape so hosts can pass it through.",
               "type": "object",
@@ -4087,6 +4099,36 @@
                 ]
               },
               "description": "Message content blocks (text, image, etc.)."
+            },
+            "_meta": {
+              "type": "object",
+              "properties": {
+                "ui": {
+                  "description": "Delivery options for hosts that advertise `messageOptions`.",
+                  "type": "object",
+                  "properties": {
+                    "target": {
+                      "description": "Conversation to use. Defaults to the one containing the View.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "active"
+                        },
+                        {
+                          "type": "string",
+                          "const": "new"
+                        }
+                      ]
+                    },
+                    "send": {
+                      "description": "Send immediately (default) or leave an editable draft (false).",
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": {}
             }
           },
           "required": ["role", "content"],
