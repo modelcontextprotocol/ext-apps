@@ -15,6 +15,7 @@ import {
   PDFName,
   PDFArray,
   PDFNumber,
+  PDFRef,
   PDFString,
   PDFHexString,
   StandardFonts,
@@ -322,7 +323,19 @@ export function computeDiff(
   const currentIds = new Set(currentAnnotations.map((a) => a.id));
 
   // Added: in current but not in PDF
-  const added = currentAnnotations.filter((a) => !pdfIds.has(a.id));
+  const originals = new Map(pdfAnnotations.map((a) => [a.id, a]));
+  const added = currentAnnotations.filter((a) => {
+    if (!pdfIds.has(a.id)) return true;
+    const before = originals.get(a.id);
+    return (
+      a.type === "imported" &&
+      before?.type === "imported" &&
+      (a.x !== before.x ||
+        a.y !== before.y ||
+        a.width !== before.width ||
+        a.height !== before.height)
+    );
+  });
 
   // Removed: in PDF but not in current
   const removed = pdfAnnotations
@@ -524,10 +537,64 @@ export async function addAnnotationDicts(
   const pages = pdfDoc.getPages();
 
   for (const def of annotations) {
-    // "imported" annotations are already in the source PDF — never
-    // re-serialize them. Deletion is handled by buildAnnotatedPdfBytes'
-    // removedRefs strip; moving an imported annotation is still UI-only.
-    if (def.type === "imported") continue;
+    if (def.type === "imported") {
+      const ref = parseAnnotationRef(def.id);
+      const page = pages[def.page - 1];
+      if (!ref || !page) continue;
+      const annots = page.node.Annots();
+      if (!annots) continue;
+      const objectRef = PDFRef.of(ref.objectNumber, ref.generationNumber);
+      if (
+        !annots
+          .asArray()
+          .some((entry) => entry.toString() === objectRef.toString())
+      )
+        continue;
+      const original = context.lookup(objectRef);
+      if (original instanceof PDFDict) {
+        const oldRect = original.lookup(PDFName.of("Rect"), PDFArray);
+        const x0 = oldRect.lookup(0, PDFNumber).asNumber();
+        const y0 = oldRect.lookup(1, PDFNumber).asNumber();
+        const x1 = oldRect.lookup(2, PDFNumber).asNumber();
+        const y1 = oldRect.lookup(3, PDFNumber).asNumber();
+        const originX = Math.min(x0, x1);
+        const originY = Math.min(y0, y1);
+        const oldWidth = Math.abs(x1 - x0);
+        const oldHeight = Math.abs(y1 - y0);
+        // A zero-length source axis can move but has no scale to recover.
+        const scaleX = oldWidth === 0 ? 1 : def.width / oldWidth;
+        const scaleY = oldHeight === 0 ? 1 : def.height / oldHeight;
+        // Keep page-coordinate geometry aligned when a viewer rebuilds its appearance.
+        const transform = (points: PDFArray) =>
+          context.obj(
+            points.asArray().map((_, index) => {
+              const coordinate = points.lookup(index, PDFNumber).asNumber();
+              return index % 2 === 0
+                ? def.x + (coordinate - originX) * scaleX
+                : def.y + (coordinate - originY) * scaleY;
+            }),
+          );
+        const vertices = original.lookupMaybe(PDFName.of("Vertices"), PDFArray);
+        if (vertices) original.set(PDFName.of("Vertices"), transform(vertices));
+        const quads = original.lookupMaybe(PDFName.of("QuadPoints"), PDFArray);
+        if (quads) original.set(PDFName.of("QuadPoints"), transform(quads));
+        const ink = original.lookupMaybe(PDFName.of("InkList"), PDFArray);
+        if (ink)
+          original.set(
+            PDFName.of("InkList"),
+            context.obj(
+              ink
+                .asArray()
+                .map((_, index) => transform(ink.lookup(index, PDFArray))),
+            ),
+          );
+        original.set(
+          PDFName.of("Rect"),
+          context.obj([def.x, def.y, def.x + def.width, def.y + def.height]),
+        );
+      }
+      continue;
+    }
 
     const pageIdx = def.page - 1;
     if (pageIdx < 0 || pageIdx >= pages.length) continue;
@@ -875,16 +942,16 @@ function setButtonGroupValue(
 /**
  * Recover the PDF object reference from an annotation id assigned by
  * `makeAnnotationId`. Handles both `pdf-<num>-<gen>` (from `ann.ref`) and
- * `pdf-<num>R` (from pdf.js's string `ann.id`, gen always 0). Returns null for
- * page-index fallback ids — those have no stable ref to remove by.
+ * pdf.js string IDs from `ann.id`: `pdf-<num>R` for generation zero and
+ * `pdf-<num>R<gen>` for other generations.
  */
 export function parseAnnotationRef(
   id: string,
 ): { objectNumber: number; generationNumber: number } | null {
   let m = /^pdf-(\d+)-(\d+)$/.exec(id);
   if (m) return { objectNumber: +m[1], generationNumber: +m[2] };
-  m = /^pdf-(\d+)R$/.exec(id);
-  if (m) return { objectNumber: +m[1], generationNumber: 0 };
+  m = /^pdf-(\d+)R(\d+)?$/.exec(id);
+  if (m) return { objectNumber: +m[1], generationNumber: +(m[2] ?? "0") };
   return null;
 }
 

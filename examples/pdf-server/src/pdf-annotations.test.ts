@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "bun:test";
+import "../pdfjs-polyfill";
 import {
   emptyDiff,
   isDiffEmpty,
@@ -24,6 +25,7 @@ import {
   PDFName,
   PDFArray,
   PDFNumber,
+  PDFRef,
 } from "@cantoo/pdf-lib";
 
 // =============================================================================
@@ -1883,4 +1885,244 @@ describe("image annotation PDF creation", () => {
     const annotDict = doc.context.lookup(annotRef) as PDFDict;
     expect(annotDict.get(PDFName.of("AP"))).toBeUndefined();
   });
+});
+
+describe("imported annotation placement persistence", () => {
+  it("persists a moved annotation as an override and restores its placement", () => {
+    const original: PdfAnnotationDef = {
+      type: "imported",
+      id: "pdf-12-0",
+      page: 1,
+      x: 10,
+      y: 20,
+      width: 30,
+      height: 40,
+      pdfjsId: "12R",
+      subtype: "Stamp",
+    };
+    const moved = { ...original, x: 110, y: 120 };
+    const diff = computeDiff([original], [moved], new Map());
+    expect(diff.added).toEqual([moved]);
+    expect(
+      mergeAnnotations([original], deserializeDiff(serializeDiff(diff))),
+    ).toEqual([moved]);
+    expect(isDiffEmpty(computeDiff([original], [original], new Map()))).toBe(
+      true,
+    );
+  });
+
+  it("saves the original stamp rectangle and preserves its appearance", async () => {
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage([612, 792]);
+    const appearance = pdf.context.register(pdf.context.flateStream("q Q"));
+    const stamp = pdf.context.obj({
+      Type: "Annot",
+      Subtype: "Stamp",
+      Rect: [10, 20, 40, 60],
+      AP: { N: appearance },
+    });
+    const ref = pdf.context.register(stamp);
+    page.node.set(PDFName.of("Annots"), pdf.context.obj([ref]));
+    const moved: PdfAnnotationDef = {
+      type: "imported",
+      id: `pdf-${ref.objectNumber}-${ref.generationNumber}`,
+      page: 1,
+      x: 110,
+      y: 120,
+      width: 30,
+      height: 40,
+      pdfjsId: `${ref.objectNumber}R`,
+      subtype: "Stamp",
+    };
+    const bytes = await buildAnnotatedPdfBytes(
+      await pdf.save(),
+      [moved],
+      new Map(),
+    );
+    const saved = await PDFDocument.load(bytes);
+    const annots = saved.getPages()[0].node.Annots()!;
+    expect(annots.size()).toBe(1);
+    const annotation = saved.context.lookup(annots.get(0)) as PDFDict;
+    const rect = annotation.lookup(PDFName.of("Rect"), PDFArray);
+    expect(rect.asArray().map((n) => (n as PDFNumber).asNumber())).toEqual([
+      110, 120, 140, 160,
+    ]);
+    expect(annotation.lookup(PDFName.of("Subtype"))).toEqual(
+      PDFName.of("Stamp"),
+    );
+    const ap = annotation.lookup(PDFName.of("AP"), PDFDict);
+    expect(ap.get(PDFName.of("N"))?.toString()).toBe(appearance.toString());
+  });
+  it("saves a moved annotation imported from a generation-qualified pdf.js ID", async () => {
+    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage([612, 792]);
+    const ref = PDFRef.of(pdf.context.nextRef().objectNumber, 2);
+    pdf.context.assign(
+      ref,
+      pdf.context.obj({
+        Type: "Annot",
+        Subtype: "PolyLine",
+        Rect: [10, 20, 40, 60],
+        Vertices: [12, 22, 25, 45],
+      }),
+    );
+    page.node.set(PDFName.of("Annots"), pdf.context.obj([ref]));
+    const bytes = await pdf.save({ useObjectStreams: false });
+    const loading = getDocument({ data: bytes.slice() });
+    try {
+      const pdfjs = await loading.promise;
+      const [annotation] = await (await pdfjs.getPage(1)).getAnnotations();
+      expect(annotation.id).toBe(`${ref.objectNumber}R2`);
+      const imported = importPdfjsAnnotation(annotation, 1, 0);
+      if (imported?.type !== "imported")
+        throw new Error("Expected imported annotation");
+      expect(imported.id).toBe(`pdf-${annotation.id}`);
+
+      const updated = await buildAnnotatedPdfBytes(
+        bytes,
+        [{ ...imported, x: 110, y: 120 }],
+        new Map(),
+      );
+      const saved = await PDFDocument.load(updated);
+      const annots = saved.getPages()[0].node.Annots()!;
+      expect(annots.size()).toBe(1);
+      expect(annots.get(0).toString()).toBe(ref.toString());
+      const dict = saved.context.lookup(annots.get(0)) as PDFDict;
+      const rect = dict.lookup(PDFName.of("Rect"), PDFArray);
+      expect(rect.asArray().map((n) => (n as PDFNumber).asNumber())).toEqual([
+        110, 120, 140, 160,
+      ]);
+    } finally {
+      await loading.destroy();
+    }
+  });
+
+  it.each([
+    ["PolyLine", "Vertices", [12, 22, 25, 45], [111, 121.5, 117.5, 138.75]],
+    [
+      "Squiggly",
+      "QuadPoints",
+      [12, 45, 25, 45, 12, 22, 25, 22],
+      [111, 138.75, 117.5, 138.75, 111, 121.5, 117.5, 121.5],
+    ],
+    ["Ink", "InkList", [[12, 22, 25, 45]], [[111, 121.5, 117.5, 138.75]]],
+  ] satisfies [string, string, (number | number[])[], (number | number[])[]][])(
+    "scales %s geometry when saving a resized annotation",
+    async (subtype, key, points, expected) => {
+      const pdf = await PDFDocument.create();
+      const page = pdf.addPage([612, 792]);
+      const annotation = pdf.context.obj({
+        Type: "Annot",
+        Subtype: subtype,
+        Rect: [40, 60, 10, 20],
+      });
+      annotation.set(PDFName.of(key), pdf.context.obj(points));
+      const ref = pdf.context.register(annotation);
+      page.node.set(PDFName.of("Annots"), pdf.context.obj([ref]));
+
+      const bytes = await buildAnnotatedPdfBytes(
+        await pdf.save(),
+        [
+          {
+            type: "imported",
+            id: `pdf-${ref.objectNumber}R`,
+            pdfjsId: `${ref.objectNumber}R`,
+            subtype,
+            page: 1,
+            x: 110,
+            y: 120,
+            width: 15,
+            height: 30,
+          },
+        ],
+        new Map(),
+      );
+      const saved = await PDFDocument.load(bytes);
+      const dict = saved.context.lookup(ref, PDFDict);
+      const array = dict.lookup(PDFName.of(key), PDFArray);
+      const numbers = (a: PDFArray) =>
+        a.asArray().map((n) => (n as PDFNumber).asNumber());
+      expect(
+        subtype === "Ink"
+          ? [numbers(array.lookup(0, PDFArray))]
+          : numbers(array),
+      ).toEqual(expected);
+      expect(numbers(dict.lookup(PDFName.of("Rect"), PDFArray))).toEqual([
+        110, 120, 125, 150,
+      ]);
+    },
+  );
+
+  it.each([
+    ["Ink", "Ink", false],
+    ["Polygon", "Polygon", false],
+    ["PolyLine", "PolyLine", false],
+    ["PolyLine with reversed corners", "PolyLine", true],
+    ["Squiggly", "Squiggly", false],
+  ] as const)(
+    "moves %s drawing coordinates without an appearance stream",
+    async (_label, subtype, reversed) => {
+      const pdf = await PDFDocument.create();
+      const page = pdf.addPage([612, 792]);
+      const points =
+        subtype === "Squiggly"
+          ? [12, 45, 25, 45, 12, 22, 25, 22]
+          : [12, 22, 25, 45];
+      const geometryKey =
+        subtype === "Ink"
+          ? "InkList"
+          : subtype === "Squiggly"
+            ? "QuadPoints"
+            : "Vertices";
+      const dict = pdf.context.obj({
+        Type: "Annot",
+        Subtype: subtype,
+        Rect: reversed ? [40, 60, 10, 20] : [10, 20, 40, 60],
+      });
+      dict.set(
+        PDFName.of(geometryKey),
+        pdf.context.obj(
+          subtype === "Ink" ? [points, [15, 30, 20, 40]] : points,
+        ),
+      );
+      const ref = pdf.context.register(dict);
+      page.node.set(PDFName.of("Annots"), pdf.context.obj([ref]));
+      const moved: PdfAnnotationDef = {
+        type: "imported",
+        id: `pdf-${ref.objectNumber}-${ref.generationNumber}`,
+        page: 1,
+        x: 110,
+        y: 120,
+        width: 30,
+        height: 40,
+        pdfjsId: `${ref.objectNumber}R`,
+        subtype,
+      };
+      const saved = await PDFDocument.load(
+        await buildAnnotatedPdfBytes(await pdf.save(), [moved], new Map()),
+      );
+      const annotation = saved.context.lookup(
+        saved.getPages()[0].node.Annots()!.get(0),
+      ) as PDFDict;
+      const geometry = annotation.lookup(PDFName.of(geometryKey), PDFArray);
+      const coordinates =
+        subtype === "Ink" ? geometry.lookup(0, PDFArray) : geometry;
+      expect(
+        coordinates.asArray().map((n) => (n as PDFNumber).asNumber()),
+      ).toEqual(
+        subtype === "Squiggly"
+          ? [112, 145, 125, 145, 112, 122, 125, 122]
+          : [112, 122, 125, 145],
+      );
+      if (subtype === "Ink")
+        expect(
+          geometry
+            .lookup(1, PDFArray)
+            .asArray()
+            .map((n) => (n as PDFNumber).asNumber()),
+        ).toEqual([115, 130, 120, 140]);
+      expect(annotation.has(PDFName.of("AP"))).toBe(false);
+    },
+  );
 });
