@@ -1,5 +1,7 @@
 import {
   Protocol,
+  ProtocolError,
+  ProtocolErrorCode,
   type BaseContext,
   type Client,
   type ProtocolOptions,
@@ -58,6 +60,10 @@ import {
   McpUiAppCapabilities,
   McpUiUpdateModelContextRequest,
   McpUiUpdateModelContextRequestSchema,
+  McpUiSetViewStateRequest,
+  McpUiSetViewStateRequestSchema,
+  McpUiSetViewStateResult,
+  McpUiSetViewStateResultSchema,
   McpUiHostCapabilities,
   McpUiHostContext,
   McpUiHostContextChangedNotification,
@@ -198,6 +204,11 @@ export function buildAllowAttribute(
   if (permissions.clipboardWrite) allowList.push("clipboard-write");
 
   return allowList.join("; ");
+}
+
+function withoutViewState<T extends { viewState?: unknown }>(value: T): T {
+  const { viewState: _, ...rest } = value;
+  return rest as T;
 }
 
 /**
@@ -1201,6 +1212,178 @@ export class AppBridge extends Protocol<BaseContext> {
   }
 
   /**
+   * Register a handler for view state saves from the view.
+   *
+   * The view sends `ui/set-view-state` requests to save state that it wants
+   * back the next time it is rendered. Each request replaces the saved state as
+   * a whole, and `null` clears it. The host picks the storage key, and resolves
+   * only once the state is stored so that it survives both a reload of the view
+   * and a reload of the host.
+   *
+   * Throw to refuse a save: a `ProtocolError` with
+   * `ProtocolErrorCode.InvalidParams` (`-32602`) for a state that cannot or
+   * will not be stored as given. An error with no JSON-RPC `code` of its own
+   * reaches the view as `-32603`, which says that the state cannot be stored
+   * now, without its message. The bridge itself refuses a state larger than `maxBytes`, and any save
+   * when the capability is `readOnly` or was not advertised.
+   *
+   * Read the saved state before constructing the bridge: advertise
+   * `viewState` in the host capabilities and pass the state (or `null`) as
+   * `viewState` in the initial host context. The bridge sends both or neither,
+   * so leave the state out if the read failed.
+   * Saves are not echoed to the view: {@link setHostContext `setHostContext`}
+   * never sends `viewState`. The bridge keeps the state of the last successful
+   * save and hands it back if the view initializes again.
+   *
+   * The handler is called for one save at a time, in the order received. Saves
+   * that arrive while one is in progress are coalesced: only the newest of them
+   * is passed to the handler, and they all get its outcome. The handler must
+   * settle: later saves, and a later `ui/initialize`, wait for it.
+   *
+   * @example
+   * ```ts source="./app-bridge.examples.ts#AppBridge_onsetviewstate_store"
+   * bridge.onsetviewstate = async ({ state }) => {
+   *   // The host derives the key (user, server, View instance), never the View.
+   *   // An error from put() reaches the View as -32603: try again later
+   *   await savedStateStore.put(viewInstanceKey, state);
+   *   return {};
+   * };
+   * ```
+   *
+   * @see {@link McpUiSetViewStateRequest `McpUiSetViewStateRequest`} for the request type
+   * @see {@link McpUiSetViewStateResult `McpUiSetViewStateResult`} for the result type
+   * @see {@link app!App.setViewState `App.setViewState`} - the View method that sends these requests
+   */
+  private _onsetviewstate?: (
+    params: McpUiSetViewStateRequest["params"],
+    extra: RequestHandlerExtra,
+  ) => Promise<McpUiSetViewStateResult>;
+  /** The save that the handler is working on, if any. */
+  private _viewStateWrite?: Promise<McpUiSetViewStateResult>;
+  /** The newest save that arrived during that one; it runs next. */
+  private _viewStateWaiting?: {
+    params: McpUiSetViewStateRequest["params"];
+    extra: RequestHandlerExtra;
+    write: Promise<McpUiSetViewStateResult>;
+  };
+
+  /** The capability, if the host has both advertised it and read the saved state. */
+  private get _viewStateCapability() {
+    return this._hostContext.viewState === undefined
+      ? undefined
+      : this._hostCapabilities.viewState;
+  }
+
+  /** Refuses, before it is queued, a save that would never be stored. */
+  private _assertViewStateAccepted(state: unknown) {
+    const capability = this._viewStateCapability;
+    if (!capability) {
+      throw new ProtocolError(
+        ProtocolErrorCode.MethodNotFound,
+        "View state is not supported",
+      );
+    }
+    if (capability.readOnly) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        "View state is read-only",
+      );
+    }
+    const bytes = new TextEncoder().encode(JSON.stringify(state)).length;
+    if (state !== null && bytes > capability.maxBytes) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        "View state too large",
+      );
+    }
+  }
+
+  /** Calls the handler for one save, and keeps the state if it succeeds. */
+  private _writeViewState(
+    params: McpUiSetViewStateRequest["params"],
+    extra: RequestHandlerExtra,
+  ): Promise<McpUiSetViewStateResult> {
+    const write = (async () => {
+      if (!this._onsetviewstate)
+        throw new Error("No onsetviewstate handler set");
+      let result;
+      try {
+        result = await this._onsetviewstate(params, extra);
+      } catch (error: any) {
+        if (error?.code <= -32000) throw error; // A refusal meant for the view
+        // Anything else (a quota `DOMException`...) can name the storage key
+        console.error("[ext-apps] onsetviewstate failed:", error);
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
+          "Storage unavailable",
+        );
+      }
+      // Not echoed to the view, but kept for the next `ui/initialize` on
+      // this bridge (for example when the view's document is reloaded).
+      this._hostContext = { ...this._hostContext, viewState: params.state };
+      return result;
+    })();
+    this._viewStateWrite = write;
+    const settled = () => {
+      // With a save waiting, this stays set until that save starts.
+      if (this._viewStateWrite === write && !this._viewStateWaiting) {
+        this._viewStateWrite = undefined;
+      }
+    };
+    write.then(settled, settled);
+    return write;
+  }
+  get onsetviewstate() {
+    return this._onsetviewstate;
+  }
+  set onsetviewstate(
+    callback:
+      | ((
+          params: McpUiSetViewStateRequest["params"],
+          extra: RequestHandlerExtra,
+        ) => Promise<McpUiSetViewStateResult>)
+      | undefined,
+  ) {
+    this.warnIfRequestHandlerReplaced(
+      "onsetviewstate",
+      this._onsetviewstate,
+      callback,
+    );
+    this._onsetviewstate = callback;
+    this.replaceRequestHandler(
+      "ui/set-view-state",
+      {
+        params: McpUiSetViewStateRequestSchema.shape.params,
+        result: McpUiSetViewStateResultSchema,
+      },
+      (params, extra) => {
+        this._assertViewStateAccepted(params.state);
+        // One save at a time, in the order received: the host's store may be
+        // slow, and a later save must not be overtaken by an earlier one.
+        if (!this._viewStateWrite) return this._writeViewState(params, extra);
+        // A save is in progress. Only the newest of those that arrive
+        // meanwhile is stored, and they all get the outcome of that one.
+        const waiting = this._viewStateWaiting;
+        if (waiting) {
+          waiting.params = params;
+          waiting.extra = extra;
+          return waiting.write;
+        }
+        const next = { params, extra } as NonNullable<
+          typeof this._viewStateWaiting
+        >;
+        const ignore = () => {};
+        next.write = this._viewStateWrite.then(ignore, ignore).then(() => {
+          this._viewStateWaiting = undefined;
+          return this._writeViewState(next.params, next.extra);
+        });
+        this._viewStateWaiting = next;
+        return next.write;
+      },
+    );
+  }
+
+  /**
    * Register a handler for tool call requests from the view.
    *
    * The view sends `tools/call` requests to execute MCP server tools. This
@@ -1643,11 +1826,26 @@ export class AppBridge extends Protocol<BaseContext> {
       ? requestedVersion
       : LATEST_PROTOCOL_VERSION;
 
+    // A view that reloads during a save must get the state that is stored.
+    while (this._viewStateWrite) {
+      await (this._viewStateWaiting?.write ?? this._viewStateWrite).catch(
+        () => {},
+      );
+    }
+
+    let hostCapabilities = this.getCapabilities();
+    let hostContext = this._hostContext;
+    if (!this._viewStateCapability) {
+      // Both or neither: a view must not overwrite state that it has not seen.
+      hostCapabilities = withoutViewState(hostCapabilities);
+      hostContext = withoutViewState(hostContext);
+    }
+
     return {
       protocolVersion,
-      hostCapabilities: this.getCapabilities(),
+      hostCapabilities,
       hostInfo: this._hostInfo,
-      hostContext: this._hostContext,
+      hostContext,
     };
   }
 
@@ -1686,6 +1884,13 @@ export class AppBridge extends Protocol<BaseContext> {
   setHostContext(hostContext: McpUiHostContext) {
     const changes: McpUiHostContext = {};
     let hasChanges = false;
+    // Saved view state is sent only in the `ui/initialize` result. After that,
+    // the bridge's copy follows the view's saves, not the caller's context.
+    if (this._appInfo === undefined && hostContext.viewState !== undefined) {
+      const { viewState } = hostContext;
+      this._hostContext = { ...this._hostContext, viewState };
+    }
+    hostContext = { ...hostContext, viewState: this._hostContext.viewState };
     for (const key of Object.keys(hostContext) as Array<
       keyof McpUiHostContext
     >) {
@@ -1717,7 +1922,7 @@ export class AppBridge extends Protocol<BaseContext> {
   ): Promise<void> | void {
     return this.notification({
       method: "ui/notifications/host-context-changed" as const,
-      params,
+      params: withoutViewState(params),
     });
   }
 
