@@ -171,6 +171,28 @@
     display: flex;
     flex-direction: column;
 
+    /* Host controls stay visible above the app: its name and a way out */
+    .fullscreenBar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+      font-family: monospace;
+
+      /* The name comes from the server: it must not push the button away */
+      span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      button {
+        flex-shrink: 0;
+      }
+    }
+
     /* Hide collapsible panels in fullscreen */
     .collapsiblePanel {
       display: none;

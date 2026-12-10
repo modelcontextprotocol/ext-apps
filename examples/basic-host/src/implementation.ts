@@ -1,4 +1,4 @@
-import { RESOURCE_MIME_TYPE, getToolUiResourceUri, type McpUiSandboxProxyReadyNotification, AppBridge, PostMessageTransport, type McpUiResourceCsp, type McpUiResourcePermissions, buildAllowAttribute, type McpUiUpdateModelContextRequest, type McpUiMessageRequest } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { RESOURCE_MIME_TYPE, getToolUiResourceUri, getPreferredDisplayMode, getViewDisplayModes, type McpUiDisplayMode, type McpUiHostContext, type McpUiResourceMeta, type McpUiSandboxProxyReadyNotification, AppBridge, PostMessageTransport, type McpUiResourceCsp, type McpUiResourcePermissions, buildAllowAttribute, type McpUiUpdateModelContextRequest, type McpUiMessageRequest } from "@modelcontextprotocol/ext-apps/app-bridge";
 import {
   Client,
   SSEClientTransport,
@@ -13,6 +13,7 @@ import { HOST_STYLE_VARIABLES } from "./host-styles";
 
 const SANDBOX_PROXY_BASE_URL = "http://localhost:8081/sandbox.html";
 const IMPLEMENTATION = { name: "MCP Apps Host", version: "1.0.0" };
+const DISPLAY_MODES: McpUiDisplayMode[] = ["inline", "fullscreen"];
 
 
 export const log = {
@@ -76,6 +77,7 @@ interface UiResourceData {
   html: string;
   csp?: McpUiResourceCsp;
   permissions?: McpUiResourcePermissions;
+  uiMeta?: McpUiResourceMeta;
 }
 
 export interface ToolCallInfo {
@@ -156,7 +158,19 @@ async function getUiResource(serverInfo: ServerInfo, uri: string): Promise<UiRes
   const csp = uiMeta?.csp;
   const permissions = uiMeta?.permissions;
 
-  return { html, csp, permissions };
+  return { html, csp, permissions, uiMeta };
+}
+
+
+/**
+ * The mode in which to first show an app: the one it prefers, otherwise the
+ * first of this host's modes that it supports.
+ */
+export function getInitialDisplayMode(uiMeta?: McpUiResourceMeta): McpUiDisplayMode {
+  const viewModes = getViewDisplayModes(uiMeta);
+  return getPreferredDisplayMode(uiMeta, DISPLAY_MODES)
+    ?? DISPLAY_MODES.find((mode) => viewModes?.includes(mode))
+    ?? "inline";
 }
 
 
@@ -269,12 +283,19 @@ export type AppMessage = McpUiMessageRequest["params"];
 export interface AppBridgeCallbacks {
   onContextUpdate?: (context: ModelContext | null) => void;
   onMessage?: (message: AppMessage) => void;
-  onDisplayModeChange?: (mode: "inline" | "fullscreen") => void;
+  onDisplayModeChange?: (mode: McpUiDisplayMode) => void;
 }
 
 export interface AppBridgeOptions {
   containerDimensions?: { maxHeight?: number; width?: number } | { height: number; width?: number };
-  displayMode?: "inline" | "fullscreen";
+  displayMode?: McpUiDisplayMode;
+  uiMeta?: McpUiResourceMeta;
+}
+
+export interface AppConnection {
+  appBridge: AppBridge;
+  /** Switches to `mode` if both sides support it, and returns the resulting mode. */
+  setDisplayMode: (mode: McpUiDisplayMode) => McpUiDisplayMode;
 }
 
 export function newAppBridge(
@@ -282,7 +303,20 @@ export function newAppBridge(
   iframe: HTMLIFrameElement,
   callbacks?: AppBridgeCallbacks,
   options?: AppBridgeOptions,
-): AppBridge {
+): AppConnection {
+  let displayMode = options?.displayMode ?? "inline";
+  // Initial host context with theme, display mode, and style variables
+  let hostContext: McpUiHostContext = {
+    theme: getTheme(),
+    platform: "web",
+    styles: {
+      variables: HOST_STYLE_VARIABLES,
+    },
+    containerDimensions: options?.containerDimensions ?? { maxHeight: 6000 },
+    displayMode,
+    availableDisplayModes: DISPLAY_MODES,
+  };
+
   const serverCapabilities = serverInfo.client.getServerCapabilities();
   const appBridge = new AppBridge(serverInfo.client, IMPLEMENTATION, {
     openLinks: {},
@@ -290,24 +324,28 @@ export function newAppBridge(
     serverResources: serverCapabilities?.resources,
     // Declare support for model context updates
     updateModelContext: { text: {} },
-  }, {
-    // Pass initial host context with theme, display mode, and style variables
-    hostContext: {
-      theme: getTheme(),
-      platform: "web",
-      styles: {
-        variables: HOST_STYLE_VARIABLES,
-      },
-      containerDimensions: options?.containerDimensions ?? { maxHeight: 6000 },
-      displayMode: options?.displayMode ?? "inline",
-      availableDisplayModes: ["inline", "fullscreen"],
-    },
-  });
+  }, { hostContext });
+
+  // Notifies the app, and keeps the context current for a later `ui/initialize`
+  const updateHostContext = (changes: McpUiHostContext) => {
+    hostContext = { ...hostContext, ...changes };
+    appBridge.setHostContext(hostContext);
+  };
+
+  const setDisplayMode = (mode: McpUiDisplayMode) => {
+    const viewModes = getViewDisplayModes(options?.uiMeta, appBridge.getAppCapabilities());
+    if (DISPLAY_MODES.includes(mode) && (!viewModes || viewModes.includes(mode))) {
+      displayMode = mode;
+      updateHostContext({ displayMode });
+      callbacks?.onDisplayModeChange?.(displayMode);
+    }
+    return displayMode;
+  };
 
   // Listen for theme changes (from toggle or system) and notify the app
   onThemeChange((newTheme) => {
     log.info("Theme changed:", newTheme);
-    appBridge.sendHostContextChange({ theme: newTheme });
+    updateHostContext({ theme: newTheme });
   });
 
   // Per spec, the host SHOULD notify the view when container dimensions
@@ -399,15 +437,8 @@ export function newAppBridge(
   // Handle display mode change requests from the app
   appBridge.onrequestdisplaymode = async (params) => {
     log.info("Display mode request from MCP App:", params);
-    const newMode = params.mode === "fullscreen" ? "fullscreen" : "inline";
-    // Update host context and notify the app
-    appBridge.sendHostContextChange({
-      displayMode: newMode,
-    });
-    // Notify the host UI (via callback)
-    callbacks?.onDisplayModeChange?.(newMode);
-    return { mode: newMode };
+    return { mode: setDisplayMode(params.mode) };
   };
 
-  return appBridge;
+  return { appBridge, setDisplayMode };
 }

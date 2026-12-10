@@ -543,7 +543,12 @@ export interface McpUiAppCapabilities {
     /** @description App supports tools/list_changed notifications. */
     listChanged?: boolean;
   };
-  /** @description Display modes the app supports. */
+  /**
+   * @description Display modes the app supports. Deprecated: declare `_meta.ui.availableDisplayModes` on the UI resource.
+   * @deprecated Declare {@link McpUiResourceMeta `_meta.ui.availableDisplayModes`} on the UI resource,
+   * which hosts read before they render the view. Until this field is removed, keep sending the same
+   * list here for hosts that do not read the resource's.
+   */
   availableDisplayModes?: McpUiDisplayMode[];
 }
 
@@ -728,6 +733,20 @@ export interface McpUiResourceMeta {
    * - omitted: host decides border
    */
   prefersBorder?: boolean;
+  /**
+   * @description Display modes the view supports.
+   *
+   * Takes precedence over the deprecated `appCapabilities.availableDisplayModes`.
+   * To ignore unknown modes as the specification requires, read it with the SDK's
+   * `getViewDisplayModes()`: `McpUiResourceMetaSchema` rejects the whole object for one.
+   */
+  availableDisplayModes?: McpUiDisplayMode[];
+  /**
+   * @description Display mode in which the view prefers to be first shown.
+   *
+   * A hint: the host may ignore it. The view reads the mode it is displayed in from `hostContext.displayMode`. Must be listed in `availableDisplayModes`, if that is set.
+   */
+  preferredDisplayMode?: McpUiDisplayMode;
 }
 
 /**
