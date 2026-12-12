@@ -204,6 +204,26 @@ directory contains demo apps showcasing real-world use cases.
 
 ### Running the Examples
 
+#### Hosted
+
+Most examples are hosted at `https://example-server.modelcontextprotocol.io`,
+so you can try them without cloning or building anything. Add an example as a
+remote MCP server in any MCP Apps host using this pattern (no auth required):
+
+```
+https://example-server.modelcontextprotocol.io/<name>/mcp
+```
+
+`<name>` is the example's folder name without `-server`, e.g.
+`https://example-server.modelcontextprotocol.io/map/mcp` or
+`https://example-server.modelcontextprotocol.io/pdf/mcp`. See
+[the landing page](https://example-server.modelcontextprotocol.io/) for the full
+list. The Python examples (`qr-server`, `say-server`) and the `basic-server-*`
+starter templates are not hosted.
+
+The hosted servers are stateless, so some features differ from a local run; for
+example, the PDF server has no `interact` tool.
+
 #### With basic-host
 
 To run all examples locally using
