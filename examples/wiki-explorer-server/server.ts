@@ -53,26 +53,29 @@ const EXCLUDED_PREFIXES = [
 ];
 
 // Extract wiki links from HTML, filtering out special pages and self-links
-function extractWikiLinks(pageUrl: URL, html: string): PageInfo[] {
+export function extractWikiLinks(pageUrl: URL, html: string): PageInfo[] {
   const $ = cheerio.load(html);
 
-  return [
-    ...new Set(
-      $('a[href^="/wiki/"]')
-        .map((_, el) => $(el).attr("href"))
-        .get()
-        .filter(
-          (href): href is string =>
-            href !== undefined &&
-            href !== pageUrl.pathname &&
-            !href.includes("#") &&
-            !EXCLUDED_PREFIXES.some((prefix) => href.includes(prefix)),
-        ),
-    ),
-  ].map((href) => ({
-    url: `${pageUrl.origin}${href}`,
-    title: extractTitleFromUrl(`${pageUrl.origin}${href}`),
-  }));
+  const links = new Set<string>();
+  $("a[href]").each((_, el) => {
+    const href = $(el).attr("href");
+    if (!href || href.includes("#") || !URL.canParse(href, pageUrl.href))
+      return;
+
+    const link = new URL(href, pageUrl);
+    if (
+      link.origin !== pageUrl.origin ||
+      !link.pathname.startsWith("/wiki/") ||
+      link.pathname === pageUrl.pathname ||
+      EXCLUDED_PREFIXES.some((prefix) => link.pathname.includes(prefix))
+    ) {
+      return;
+    }
+
+    links.add(link.href);
+  });
+
+  return [...links].map((url) => ({ url, title: extractTitleFromUrl(url) }));
 }
 
 export function createServer(): McpServer {
