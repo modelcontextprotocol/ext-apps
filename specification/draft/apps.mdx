@@ -287,11 +287,13 @@ When `_meta.ui` is present on **both**, the content-item value takes precedence.
   default-src 'none';
   script-src 'self' 'unsafe-inline';
   style-src 'self' 'unsafe-inline';
-  img-src 'self' data:;
-  media-src 'self' data:;
+  img-src 'self' data: blob:;
+  media-src 'self' data: blob:;
   object-src 'none';
   connect-src 'none';
   ```
+
+  `blob:` is allowed for `img-src` and `media-src` so a View can display bytes it already holds (for example, a video read through `resources/read`) via `URL.createObjectURL()`. A `blob:` URL refers only to data inside the View and grants no network access. `blob:` is not part of the default `script-src` or `style-src`.
 
 - **No Loosening:** Host MAY further restrict but MUST NOT allow undeclared domains
 - **Audit Trail:** Host SHOULD log CSP configurations for security review
@@ -2603,9 +2605,9 @@ const cspValue = `
   script-src 'self' 'unsafe-inline' ${csp?.resourceDomains?.join(' ') || ''};
   style-src 'self' 'unsafe-inline' ${csp?.resourceDomains?.join(' ') || ''};
   connect-src 'self' ${csp?.connectDomains?.join(' ') || ''};
-  img-src 'self' data: ${csp?.resourceDomains?.join(' ') || ''};
+  img-src 'self' data: blob: ${csp?.resourceDomains?.join(' ') || ''};
   font-src 'self' ${csp?.resourceDomains?.join(' ') || ''};
-  media-src 'self' data: ${csp?.resourceDomains?.join(' ') || ''};
+  media-src 'self' data: blob: ${csp?.resourceDomains?.join(' ') || ''};
   frame-src ${csp?.frameDomains?.join(' ') || "'none'"};
   object-src 'none';
   base-uri ${csp?.baseUriDomains?.join(' ') || "'self'"};
