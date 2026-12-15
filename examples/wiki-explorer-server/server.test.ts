@@ -36,6 +36,8 @@ it("skips self-links, fragments, excluded pages and non-article URLs", () => {
     <a href="${page.href}">Self</a>
     <a href="/wiki/Software#History">Section</a>
     <a href="https://en.wikipedia.org/wiki/Category:Software">Category</a>
+    <a href="/wiki/Template_talk:Infobox">Template discussion</a>
+    <a href="/wiki/Missing_article?action=edit&amp;redlink=1">Red link</a>
     <a href="/wiki/Main_Page">Home</a>
     <a href="https://fr.wikipedia.org/wiki/Python">Other origin</a>
     <a href="/w/index.php">Edit</a>

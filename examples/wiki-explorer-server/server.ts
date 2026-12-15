@@ -43,6 +43,7 @@ const EXCLUDED_PREFIXES = [
   "Special:",
   "Talk:",
   "Template:",
+  "Template_talk:",
   "Category:",
   "Portal:",
   "Draft:",
@@ -52,7 +53,7 @@ const EXCLUDED_PREFIXES = [
   "Main_Page",
 ];
 
-// Extract wiki links from HTML, filtering out special pages and self-links
+// Extract wiki article links, excluding special pages, queries, and self-links
 export function extractWikiLinks(pageUrl: URL, html: string): PageInfo[] {
   const $ = cheerio.load(html);
 
@@ -67,6 +68,7 @@ export function extractWikiLinks(pageUrl: URL, html: string): PageInfo[] {
       link.origin !== pageUrl.origin ||
       !link.pathname.startsWith("/wiki/") ||
       link.pathname === pageUrl.pathname ||
+      link.search !== "" ||
       EXCLUDED_PREFIXES.some((prefix) => link.pathname.includes(prefix))
     ) {
       return;
