@@ -843,6 +843,42 @@ describe("App <-> AppBridge integration", () => {
         expect(stored.at(-1)).toEqual({ n: 2 });
       });
 
+      it("measures a state as RFC 8785 serializes it", async () => {
+        // {"n":1e-7,"s":"\n<é"} is 22 bytes. Other serializers would write
+        // 1e-07, \u000a or \u003c, and count more.
+        await connectWith({ maxBytes: 22 }, { viewState: null });
+
+        await expect(app.setViewState({ n: 1e-7, s: "\n<é" })).resolves.toEqual(
+          {},
+        );
+        await expect(
+          app.setViewState({ n: 1e-7, s: "\n<éa" }),
+        ).rejects.toMatchObject({ code: -32602 });
+        expect(stored).toEqual([{ n: 1e-7, s: "\n<é" }]);
+      });
+
+      it("stores the JSON form that it measured, and refuses what JSON cannot hold", async () => {
+        await connectWith({ maxBytes: 20 }, { viewState: null });
+
+        // Over postMessage a state can hold what JSON cannot. An ArrayBuffer
+        // serializes as {}, so its bytes must not get past the size check.
+        await expect(rawSave({ big: new ArrayBuffer(1000) })).resolves.toEqual(
+          {},
+        );
+        expect(stored).toHaveLength(1);
+        expect(JSON.stringify(stored[0])).toBe('{"big":{}}');
+        expect((stored[0] as { big: unknown }).big instanceof ArrayBuffer).toBe(
+          false,
+        );
+        const handedBack = (await initialize(app)).hostContext.viewState;
+        expect(handedBack?.big instanceof ArrayBuffer).toBe(false);
+
+        await expect(rawSave({ n: 1n })).rejects.toMatchObject({
+          code: -32602,
+        });
+        expect(stored).toHaveLength(1);
+      });
+
       it("reports an error whose code is not JSON-RPC's as -32603, without its message", async () => {
         const host = await connectWith({ maxBytes: 100 }, { viewState: null });
         host.onsetviewstate = async () => {

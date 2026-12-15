@@ -1225,7 +1225,8 @@ export class AppBridge extends Protocol<BaseContext> {
    * will not be stored as given. An error with no JSON-RPC `code` of its own
    * reaches the view as `-32603`, which says that the state cannot be stored
    * now, without its message. The bridge itself refuses a state larger than `maxBytes`, and any save
-   * when the capability is `readOnly` or was not advertised.
+   * when the capability is `readOnly` or was not advertised. The handler gets
+   * the state as JSON holds it, which is what the bridge measured.
    *
    * Read the saved state before constructing the bridge: advertise
    * `viewState` in the host capabilities and pass the state (or `null`) as
@@ -1274,8 +1275,13 @@ export class AppBridge extends Protocol<BaseContext> {
       : this._hostCapabilities.viewState;
   }
 
-  /** Refuses, before it is queued, a save that would never be stored. */
-  private _assertViewStateAccepted(state: unknown) {
+  /**
+   * Refuses, before it is queued, a save that would never be stored.
+   * @returns the state as JSON holds it, which is what was measured
+   */
+  private _acceptedViewState(
+    state: McpUiSetViewStateRequest["params"]["state"],
+  ): McpUiSetViewStateRequest["params"]["state"] {
     const capability = this._viewStateCapability;
     if (!capability) {
       throw new ProtocolError(
@@ -1289,13 +1295,30 @@ export class AppBridge extends Protocol<BaseContext> {
         "View state is read-only",
       );
     }
-    const bytes = new TextEncoder().encode(JSON.stringify(state)).length;
-    if (state !== null && bytes > capability.maxBytes) {
+    if (state === null) return null;
+    // A state that arrives over `postMessage` is a structured clone, and can
+    // hold what JSON cannot (an `ArrayBuffer`, a `Map`, a `BigInt`...). What
+    // is measured must be what is stored, so the JSON form is both.
+    let json: string;
+    let copy: McpUiSetViewStateRequest["params"]["state"];
+    try {
+      json = JSON.stringify(state);
+      copy = JSON.parse(json);
+    } catch {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        "View state is not JSON",
+      );
+    }
+    // The size that the spec defines: `JSON.stringify` serializes as RFC 8785
+    // Section 3.2.2 specifies.
+    if (new TextEncoder().encode(json).length > capability.maxBytes) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
         "View state too large",
       );
     }
+    return copy;
   }
 
   /** Calls the handler for one save, and keeps the state if it succeeds. */
@@ -1357,7 +1380,7 @@ export class AppBridge extends Protocol<BaseContext> {
         result: McpUiSetViewStateResultSchema,
       },
       (params, extra) => {
-        this._assertViewStateAccepted(params.state);
+        params = { ...params, state: this._acceptedViewState(params.state) };
         // One save at a time, in the order received: the host's store may be
         // slow, and a later save must not be overtaken by an earlier one.
         if (!this._viewStateWrite) return this._writeViewState(params, extra);
@@ -1894,6 +1917,7 @@ export class AppBridge extends Protocol<BaseContext> {
     for (const key of Object.keys(hostContext) as Array<
       keyof McpUiHostContext
     >) {
+      if (key === "viewState") continue; // The bridge's own copy, set above
       const oldValue = this._hostContext[key];
       const newValue = hostContext[key];
       if (deepEqual(oldValue, newValue)) {
