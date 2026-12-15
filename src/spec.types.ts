@@ -553,7 +553,7 @@ export interface McpUiHostCapabilities {
   updateModelContext?: McpUiSupportedContentBlockModalities;
   /** @description Host supports saving View state via ui/set-view-state. */
   viewState?: {
-    /** @description Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens and no optional escapes. */
+    /** @description Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens, serialized as RFC 8785 Section 3.2.2 specifies (as `JSON.stringify` does). */
     maxBytes: number;
     /** @description The View gets the saved state but cannot change it, for example in a shared conversation. */
     readOnly?: boolean;

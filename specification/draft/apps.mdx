@@ -780,7 +780,7 @@ interface HostCapabilities {
   updateModelContext?: SupportedContentBlockModalities;
   /** Host supports saving View state via ui/set-view-state. */
   viewState?: {
-    /** Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens and no optional escapes. */
+    /** Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens, serialized as RFC 8785 Section 3.2.2 specifies (as `JSON.stringify` does). */
     maxBytes: number;
     /** The View gets the saved state but cannot change it, for example in a shared conversation. */
     readOnly?: boolean;
@@ -1871,6 +1871,7 @@ Note (non-normative): opening a View again in a way that makes a new tool call c
 **Limits and lifetime:**
 
 - `maxBytes` SHOULD be at least 65536. Hosts MAY refuse other values that they cannot store, such as deeply nested ones.
+- The size that `maxBytes` limits is the length in bytes of the state as UTF-8 JSON with no whitespace between tokens, with its literals, strings and numbers serialized as [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) Section 3.2.2 specifies. The order of object properties does not change it. This is how ECMAScript's `JSON.stringify` serializes a state whose strings are well-formed Unicode, so in JavaScript the size is `new TextEncoder().encode(JSON.stringify(state)).length`. Serializers in other languages can write the same value at another length (`1e-07` for `1e-7`, `\u000a` for `\n`): a Host or View that uses one applies the RFC's rules when it measures.
 - Views SHOULD save as changes happen, debounced, because a View can be destroyed before `ui/resource-teardown` can reach it, for example when the Host's own page is reloaded, closed or crashes. A View MAY also save while handling `ui/resource-teardown`, and SHOULD then wait for the save's response before it answers; the Host SHOULD answer that save before it tears the View down.
 - Saved state SHOULD NOT outlive its View instance: Hosts SHOULD delete it with the conversation that holds the tool call, or, for a tool call that is in no conversation, when the Host discards that call. Hosts SHOULD also delete it when the user removes the server, and with the user's account. Hosts MAY evict it earlier.
 
