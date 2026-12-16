@@ -90,6 +90,9 @@ import {
   McpUiRequestDisplayModeRequestSchema,
   McpUiRequestDisplayModeResult,
   McpUiRequestDisplayModeResultSchema,
+  McpUiDisplayMode,
+  McpUiDisplayModeSchema,
+  McpUiResourceMeta,
   McpUiResourcePermissions,
   McpUiToolMeta,
 } from "./types.js";
@@ -198,6 +201,84 @@ export function buildAllowAttribute(
   if (permissions.clipboardWrite) allowList.push("clipboard-write");
 
   return allowList.join("; ");
+}
+
+function isDisplayMode(value: unknown): value is McpUiDisplayMode {
+  return McpUiDisplayModeSchema.safeParse(value).success;
+}
+
+/**
+ * Get the display modes that a view declares it supports.
+ *
+ * These are the UI resource's `_meta.ui.availableDisplayModes` if set, otherwise
+ * the deprecated `appCapabilities.availableDisplayModes`. Values that this SDK
+ * does not know are left out.
+ *
+ * @param resourceUiMeta - The UI resource's `_meta.ui`: that of the `resources/read`
+ *   content item, or else that of the `resources/list` entry
+ * @param appCapabilities - The view's capabilities, once it has initialized
+ *   (see {@link AppBridge.getAppCapabilities `getAppCapabilities`})
+ * @returns The declared modes, or `undefined` if the view declares none
+ *
+ * @example Grant only the modes that the view declares
+ * ```ts source="./app-bridge.examples.ts#getViewDisplayModes_grantRequest"
+ * bridge.onrequestdisplaymode = async ({ mode }) => {
+ *   const viewModes = getViewDisplayModes(
+ *     resourceUiMeta,
+ *     bridge.getAppCapabilities(),
+ *   );
+ *   if (hostModes.includes(mode) && (viewModes?.includes(mode) ?? true)) {
+ *     currentDisplayMode = mode;
+ *   }
+ *   return { mode: currentDisplayMode };
+ * };
+ * ```
+ */
+export function getViewDisplayModes(
+  resourceUiMeta: McpUiResourceMeta | undefined,
+  appCapabilities?: McpUiAppCapabilities,
+): McpUiDisplayMode[] | undefined {
+  // Server content, not validated: anything but a list counts as not set.
+  const modes: unknown = resourceUiMeta?.availableDisplayModes;
+  return Array.isArray(modes)
+    ? modes.filter(isDisplayMode)
+    : appCapabilities?.availableDisplayModes;
+}
+
+/**
+ * Get the display mode in which a view prefers to be first shown, if the host can apply it.
+ *
+ * The preference is a hint, which the host may still ignore. Apply it before
+ * the view is first shown, by passing it as the initial `hostContext.displayMode`.
+ *
+ * @param resourceUiMeta - The UI resource's `_meta.ui`: that of the `resources/read`
+ *   content item, or else that of the `resources/list` entry
+ * @param hostDisplayModes - The display modes that the host offers
+ * @returns `_meta.ui.preferredDisplayMode`, or `undefined` if it is not set, the
+ *   host does not offer it, or the resource lists its modes without it
+ *
+ * @example Start the view in its preferred mode
+ * ```ts source="./app-bridge.examples.ts#getPreferredDisplayMode_initialContext"
+ * const availableDisplayModes: McpUiDisplayMode[] = ["inline", "fullscreen"];
+ * const displayMode =
+ *   getPreferredDisplayMode(resourceUiMeta, availableDisplayModes) ?? "inline";
+ *
+ * const bridge = new AppBridge(
+ *   mcpClient,
+ *   { name: "MyHost", version: "1.0.0" },
+ *   { openLinks: {} },
+ *   { hostContext: { displayMode, availableDisplayModes } },
+ * );
+ * ```
+ */
+export function getPreferredDisplayMode(
+  resourceUiMeta: McpUiResourceMeta | undefined,
+  hostDisplayModes: readonly McpUiDisplayMode[],
+): McpUiDisplayMode | undefined {
+  const preferred = resourceUiMeta?.preferredDisplayMode;
+  if (!preferred || !hostDisplayModes.includes(preferred)) return undefined;
+  const viewModes = getViewDisplayModes(resourceUiMeta);
+  return !viewModes || viewModes.includes(preferred) ? preferred : undefined;
 }
 
 /**

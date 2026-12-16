@@ -447,6 +447,31 @@ In fullscreen mode, remove the container's border radius so content extends to t
 }
 ```
 
+Declare the modes that your View supports on its UI resource, where the host reads them before it renders the View. If the View is mainly useful on a large surface, also declare `fullscreen` as its preferred mode:
+
+<!-- prettier-ignore -->
+```ts source="../src/server/index.examples.ts#registerAppResource_withDisplayModes"
+registerAppResource(server, "Map", "ui://map/view.html", {}, async () => ({
+  contents: [
+    {
+      uri: "ui://map/view.html",
+      mimeType: RESOURCE_MIME_TYPE,
+      text: mapHtml,
+      _meta: {
+        ui: {
+          availableDisplayModes: ["inline", "fullscreen"],
+          preferredDisplayMode: "fullscreen", // A hint: hosts may ignore it
+        },
+      },
+    },
+  ],
+}));
+```
+
+Put these fields in the same `_meta.ui` as the resource's `csp` and `permissions`: that of the content item replaces that of the listing as a whole.
+
+The preference is a hint that the host may ignore, so read the actual mode from `app.getHostContext()?.displayMode` after `connect()`, and keep the `onhostcontextchanged` handler above. The `availableDisplayModes` app capability (`new App(appInfo, { availableDisplayModes })`) is deprecated, but keep passing the same list there for hosts that do not read the resource's yet.
+
 > [!NOTE]
 > For full examples that implement this pattern, see: [`examples/shadertoy-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/shadertoy-server), [`examples/pdf-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/pdf-server), and [`examples/map-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/map-server).
 

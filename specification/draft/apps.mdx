@@ -225,6 +225,21 @@ interface UIResourceMeta {
    * - omitted: host decides border
    */
   prefersBorder?: boolean,
+  /**
+   * Display modes that the view supports. See Display Modes section for details.
+   *
+   * @example
+   * ["inline", "fullscreen"]
+   */
+  availableDisplayModes?: Array<"inline" | "fullscreen" | "pip">,
+  /**
+   * Display mode in which the view prefers to be first shown. A hint: the host MAY ignore it.
+   * See Display Modes section for details.
+   *
+   * @example
+   * "fullscreen"
+   */
+  preferredDisplayMode?: "inline" | "fullscreen" | "pip",
 }
 ```
 
@@ -254,6 +269,8 @@ The resource content is returned via `resources/read`:
         };
         domain?: string;
         prefersBorder?: boolean;
+        availableDisplayModes?: Array<"inline" | "fullscreen" | "pip">;
+        preferredDisplayMode?: "inline" | "fullscreen" | "pip";
       };
     };
   }];
@@ -262,7 +279,7 @@ The resource content is returned via `resources/read`:
 
 #### Metadata Location
 
-`UIResourceMeta` (CSP, permissions, domain, prefersBorder) may be provided on either or both:
+`UIResourceMeta` (CSP, permissions, domain, prefersBorder, display modes) may be provided on either or both:
 
 - **`resources/list`:** On the resource entry's `_meta.ui` field. Useful as a static default that hosts can review at connection time.
 - **`resources/read`:** On each content item's `_meta.ui` field. Useful for per-response overrides or dynamic metadata that is only known at read time.
@@ -609,6 +626,7 @@ interface McpUiAppCapabilities {
   };
   /**
    * Display modes the app supports. See Display Modes section for details.
+   * @deprecated Declare `_meta.ui.availableDisplayModes` on the UI resource.
    * @example ["inline", "fullscreen"]
    */
   availableDisplayModes?: Array<"inline" | "fullscreen" | "pip">;
@@ -866,26 +884,41 @@ type McpUiDisplayMode = "inline" | "fullscreen" | "pip";
 
 #### Declaring Support
 
-**View (`appCapabilities.availableDisplayModes`):**
+**View (`_meta.ui.availableDisplayModes` on the UI resource):**
 
-Views declare which display modes they support in the `ui/initialize` request via `appCapabilities.availableDisplayModes`. This allows hosts to only offer display mode options that the view can handle.
+Servers declare which display modes a View supports in the `_meta.ui.availableDisplayModes` of its UI resource (see Metadata Location). The Host has the resource before it renders the View, so it can choose a supported mode from the start, and only offer display mode options that the View can handle.
 
-```typescript
-// Example: View declares support for inline and fullscreen
+```json
 {
-  method: "ui/initialize",
-  params: {
-    appCapabilities: {
-      availableDisplayModes: ["inline", "fullscreen"]
-    },
-    // ...
+  "uri": "ui://map-server/map",
+  "mimeType": "text/html;profile=mcp-app",
+  "text": "<!DOCTYPE html><html>...</html>",
+  "_meta": {
+    "ui": {
+      "availableDisplayModes": ["inline", "fullscreen"],
+      "preferredDisplayMode": "fullscreen"
+    }
   }
 }
 ```
 
+> **Deprecation notice:** `appCapabilities.availableDisplayModes`, which the View sends in the `ui/initialize` request, is deprecated, because the Host learns it only after it has rendered the View. It will be removed in a future version. Until then, Views SHOULD keep sending the same list there, for Hosts that do not read the resource's, and Hosts use it when the resource has none.
+
+Below, the View's **declared modes** are the resource's `_meta.ui.availableDisplayModes` if it is set, otherwise `appCapabilities.availableDisplayModes` if it is set. If neither is set, the View has no declared modes.
+
 **Host (`HostContext.availableDisplayModes`):**
 
 Hosts declare which display modes they support in `HostContext.availableDisplayModes`. Views should check this before requesting a mode change.
+
+#### Preferred Display Mode
+
+A UI resource can name the display mode in which its View prefers to be first shown, in `_meta.ui.preferredDisplayMode`. This suits Views that are mainly useful on a large surface, such as an editor, a dashboard or a map.
+
+The preference is a hint. The Host chooses how it first shows the View and how much weight it gives to the preference, for example when several Views prefer `fullscreen` at once. It has the preference before it renders the View, so it applies it then or not at all, and the user does not see the View move. The View learns the outcome from `hostContext.displayMode` in the `ui/initialize` result. To change mode later, Views use `ui/request-display-mode`.
+
+Without a preference, a View usually starts `inline`, but that too is the Host's choice, and Hosts differ: a View that lists several modes and cares which comes first should set one.
+
+Note (non-normative): the names, meaning and place of both resource fields follow OpenAI's [MCP extensions](https://github.com/openai/mcp-extensions/blob/39f91ad0bdf1435aadb879172ab2467d0e97cead/docs/spec.md#display-modes), which define them under `_meta["openai/ui"]` on the UI resource content item. A Server can declare both keys. That document describes a Host that starts in `fullscreen` a View that lists both `inline` and `fullscreen` and sets no preference.
 
 #### Requesting Changes
 
@@ -897,16 +930,27 @@ Hosts notify views of display mode changes via `ui/notifications/host-context-ch
 
 #### Requirements
 
+**Server behavior:**
+- Server SHOULD declare all display modes that the View supports in the resource's `_meta.ui.availableDisplayModes`.
+- Server MUST NOT set `_meta.ui.preferredDisplayMode` to a mode that the View does not support, and MUST list it in `_meta.ui.availableDisplayModes` if it sets both.
+
 **View behavior:**
-- View MUST declare all display modes it supports in `appCapabilities.availableDisplayModes` during initialization.
+- View whose resource does not set `_meta.ui.availableDisplayModes` MUST declare all display modes it supports in `appCapabilities.availableDisplayModes` during initialization. View whose resource sets it SHOULD declare the same list there.
 - View MUST check if the requested mode is in `availableDisplayModes` from host context before requesting a mode change.
 - View MUST handle the response mode differing from the requested mode.
+- View MUST handle being shown in a display mode other than `_meta.ui.preferredDisplayMode`.
 
 **Host behavior:**
-- Host MUST NOT switch the View to a display mode that does not appear in its `appCapabilities.availableDisplayModes`, if set.
+- Host MUST NOT switch the View to a display mode that does not appear in its declared modes, if it has any.
+- Host SHOULD first show the View in a mode that the resource's `_meta.ui.availableDisplayModes` lists, if it is set and Host offers one of them.
 - Host MUST return the resulting mode (whether updated or not) in the response to `ui/request-display-mode`.
 - If the requested mode is not available, Host SHOULD return the current display mode in the response.
-- Host MAY decline display mode requests from Views that did not declare said modes in their capabilities.
+- Host MAY decline display mode requests from Views that did not declare said modes.
+- Host MUST ignore a value of `_meta.ui.availableDisplayModes` or `_meta.ui.preferredDisplayMode` that it does not know, and MUST NOT refuse to render the View because of it.
+- Host MAY ignore `_meta.ui.preferredDisplayMode`, for example in favor of a choice the user has made, when it renders again the View of an earlier tool call, or by declining to start a View in `fullscreen` or `pip` without a user action.
+- Host MUST ignore `_meta.ui.preferredDisplayMode` if the resource sets `_meta.ui.availableDisplayModes` and that list lacks it.
+- Host SHOULD NOT use `_meta.ui.preferredDisplayMode` to change the display mode of a View that it already shows.
+- Host that applies `_meta.ui.preferredDisplayMode` SHOULD report the resulting mode in `hostContext.displayMode` of its `ui/initialize` result.
 
 ### Theming
 
@@ -2706,6 +2750,7 @@ App tools MUST be tied to the app's lifecycle:
 
 - **Social engineering:** UI can still display misleading content. Hosts should clearly indicate sandboxed UI boundaries.
 - **Resource consumption:** Malicious View can consume CPU/memory. Hosts should implement resource limits.
+- **Preferred display mode:** A View that starts in `fullscreen` or `pip` gets a large or floating surface before the user has seen it in the conversation, which can help it imitate Host UI. A Host that starts a View in `fullscreen` or `pip` should keep its own controls visible, naming the app and offering a way out.
 
 ## Reservations in MCP
 

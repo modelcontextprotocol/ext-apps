@@ -1,8 +1,8 @@
-import { getToolUiResourceUri, McpUiToolMetaSchema } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { getToolUiResourceUri, type McpUiDisplayMode, McpUiToolMetaSchema } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { Tool } from "@modelcontextprotocol/client";
 import { Component, type ErrorInfo, type ReactNode, StrictMode, Suspense, use, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { callTool, connectToServer, hasAppHtml, initializeApp, loadSandboxProxy, log, newAppBridge, type ServerInfo, type ToolCallInfo, type ModelContext, type AppMessage } from "./implementation";
+import { callTool, connectToServer, getInitialDisplayMode, hasAppHtml, initializeApp, loadSandboxProxy, log, newAppBridge, type AppConnection, type ServerInfo, type ToolCallInfo, type ModelContext, type AppMessage } from "./implementation";
 import { getTheme, toggleTheme, onThemeChange, type Theme } from "./theme";
 import styles from "./index.module.css";
 
@@ -363,6 +363,7 @@ function ToolCallInfoPanel({ toolCallInfo, isDestroying, onRequestClose, onClose
             <AppIFramePanel
               toolCallInfo={toolCallInfo}
               isDestroying={isDestroying}
+              onRequestClose={onRequestClose}
               onTeardownComplete={onCloseComplete}
             />
           </Suspense>
@@ -420,38 +421,44 @@ function CollapsiblePanel({ icon, label, content, badge, defaultExpanded = false
 interface AppIFramePanelProps {
   toolCallInfo: Required<ToolCallInfo>;
   isDestroying?: boolean;
+  onRequestClose?: () => void;
   onTeardownComplete?: () => void;
 }
-function AppIFramePanel({ toolCallInfo, isDestroying, onTeardownComplete }: AppIFramePanelProps) {
+function AppIFramePanel({ toolCallInfo, isDestroying, onRequestClose, onTeardownComplete }: AppIFramePanelProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const appBridgeRef = useRef<ReturnType<typeof newAppBridge> | null>(null);
+  const appRef = useRef<AppConnection | null>(null);
   const [modelContext, setModelContext] = useState<ModelContext | null>(null);
   const [messages, setMessages] = useState<AppMessage[]>([]);
-  const [displayMode, setDisplayMode] = useState<"inline" | "fullscreen">("inline");
+  const [displayMode, setDisplayMode] = useState<McpUiDisplayMode>("inline");
 
   useEffect(() => {
     const iframe = iframeRef.current!;
 
     // First get CSP and permissions from resource, then load sandbox
     // CSP is set via HTTP headers (tamper-proof), permissions via iframe allow attribute
-    toolCallInfo.appResourcePromise.then(({ csp, permissions }) => {
+    toolCallInfo.appResourcePromise.then(({ csp, permissions, uiMeta }) => {
+      // Known from the resource, so the app is laid out once, before it loads
+      const initialDisplayMode = getInitialDisplayMode(uiMeta);
+      setDisplayMode(initialDisplayMode);
+
       loadSandboxProxy(iframe, csp, permissions).then((firstTime) => {
         // The `firstTime` check guards against React Strict Mode's double
         // invocation (mount → unmount → remount simulation in development).
         // Outside of Strict Mode, this `useEffect` runs only once per
         // `toolCallInfo`.
         if (firstTime) {
-          const appBridge = newAppBridge(toolCallInfo.serverInfo, iframe, {
+          const app = newAppBridge(toolCallInfo.serverInfo, iframe, {
             onContextUpdate: setModelContext,
             onMessage: (msg) => setMessages((prev) => [...prev, msg]),
             onDisplayModeChange: setDisplayMode,
           }, {
             // Provide container dimensions - maxHeight for flexible sizing
             containerDimensions: { maxHeight: 6000 },
-            displayMode: "inline",
+            displayMode: initialDisplayMode,
+            uiMeta,
           });
-          appBridgeRef.current = appBridge;
-          initializeApp(iframe, appBridge, toolCallInfo);
+          appRef.current = app;
+          initializeApp(iframe, app.appBridge, toolCallInfo);
         }
       });
     });
@@ -464,14 +471,14 @@ function AppIFramePanel({ toolCallInfo, isDestroying, onTeardownComplete }: AppI
   useEffect(() => {
     if (!isDestroying) return;
 
-    if (!appBridgeRef.current) {
+    if (!appRef.current) {
       // Bridge not ready yet (e.g., user closed before iframe loaded)
       onTeardownComplete?.();
       return;
     }
 
     log.info("Sending teardown notification to MCP App");
-    appBridgeRef.current.teardownResource({})
+    appRef.current.appBridge.teardownResource({})
       .catch((err) => {
         log.warn("Teardown request failed (app may have already closed):", err);
       })
@@ -510,12 +517,29 @@ function AppIFramePanel({ toolCallInfo, isDestroying, onTeardownComplete }: AppI
   };
   const messagesText = messages.map(formatMessage).join("\n\n");
 
-  const panelClassName = displayMode === "fullscreen"
+  // Teardown waits for the app's answer: don't cover the page meanwhile
+  const isFullscreen = displayMode === "fullscreen" && !isDestroying;
+  const panelClassName = isFullscreen
     ? `${styles.appIframePanel} ${styles.fullscreen}`
     : styles.appIframePanel;
 
+  // Host-owned way out of fullscreen: the app may have been started there by
+  // its resource's metadata, before the user has seen it. An app that cannot
+  // be shown inline (or has not loaded yet) is closed instead.
+  const exitFullscreen = () => {
+    if (appRef.current?.setDisplayMode("inline") !== "inline") {
+      onRequestClose?.();
+    }
+  };
+
   return (
     <div className={panelClassName}>
+      {isFullscreen && (
+        <div className={styles.fullscreenBar}>
+          <span>{toolCallInfo.serverInfo.name}:{toolCallInfo.tool.name}</span>
+          <button onClick={exitFullscreen}>Exit fullscreen</button>
+        </div>
+      )}
       <iframe ref={iframeRef} />
       {messages.length > 0 && (
         <CollapsiblePanel
