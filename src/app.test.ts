@@ -379,3 +379,173 @@ describe("App base MCP SDK v2 Protocol migration", () => {
     expect(handledBy).toBe(2);
   });
 });
+
+/**
+ * Chrome does not run requestAnimationFrame or deliver ResizeObserver entries
+ * for a cross-origin iframe that is off-screen. These tests keep that
+ * suspension (animation-frame callbacks are recorded and never invoked) and
+ * require a size notification anyway.
+ */
+function sizeChangedParams(messages: JSONRPCMessage[]) {
+  return messages.flatMap((message) => {
+    if (
+      !("method" in message) ||
+      message.method !== "ui/notifications/size-changed" ||
+      !("params" in message)
+    ) {
+      return [];
+    }
+    return [message.params as { width?: number; height?: number }];
+  });
+}
+
+function installSuspendedFrameDom() {
+  let contentHeight = 480;
+  const html = {
+    style: { height: "" },
+    getBoundingClientRect() {
+      return { height: contentHeight };
+    },
+  };
+  const rafCallbacks: FrameRequestCallback[] = [];
+  const resizeCallbacks: ResizeObserverCallback[] = [];
+
+  class RecordingResizeObserver implements ResizeObserver {
+    constructor(callback: ResizeObserverCallback) {
+      resizeCallbacks.push(callback);
+    }
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+
+  const previous = {
+    document: globalThis.document,
+    window: globalThis.window,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    ResizeObserver: globalThis.ResizeObserver,
+  };
+  Object.assign(globalThis, {
+    document: { documentElement: html, body: {} },
+    window: { innerWidth: 640 },
+    requestAnimationFrame: (callback: FrameRequestCallback) => {
+      rafCallbacks.push(callback);
+      return rafCallbacks.length;
+    },
+    ResizeObserver: RecordingResizeObserver,
+  });
+
+  return {
+    html,
+    rafCallbacks,
+    setHeight(height: number) {
+      contentHeight = height;
+    },
+    emitResize() {
+      for (const callback of [...resizeCallbacks]) {
+        callback([], undefined as unknown as ResizeObserver);
+      }
+    },
+    restore() {
+      Object.assign(globalThis, previous);
+    },
+  };
+}
+
+async function flushMacrotask() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+describe("setupSizeChangedNotifications", () => {
+  it("reports the current size when animation frames do not run", async () => {
+    const dom = installSuspendedFrameDom();
+    try {
+      const pair = await connectPair();
+      connected.push(pair);
+
+      pair.app.setupSizeChangedNotifications();
+      await flushMacrotask();
+
+      expect(sizeChangedParams(pair.sentByApp)).toEqual([
+        { width: 640, height: 480 },
+      ]);
+      expect(dom.html.style.height).toBe("");
+    } finally {
+      dom.restore();
+    }
+  });
+
+  it("does not send another notification when the measured size is unchanged", async () => {
+    const dom = installSuspendedFrameDom();
+    try {
+      const pair = await connectPair();
+      connected.push(pair);
+
+      pair.app.setupSizeChangedNotifications();
+      await flushMacrotask();
+      dom.emitResize();
+      await flushMacrotask();
+
+      expect(sizeChangedParams(pair.sentByApp)).toEqual([
+        { width: 640, height: 480 },
+      ]);
+    } finally {
+      dom.restore();
+    }
+  });
+
+  it("reports a later size change without an animation frame", async () => {
+    const dom = installSuspendedFrameDom();
+    try {
+      const pair = await connectPair();
+      connected.push(pair);
+
+      pair.app.setupSizeChangedNotifications();
+      await flushMacrotask();
+      dom.setHeight(700);
+      dom.emitResize();
+      await flushMacrotask();
+
+      expect(sizeChangedParams(pair.sentByApp)).toEqual([
+        { width: 640, height: 480 },
+        { width: 640, height: 700 },
+      ]);
+    } finally {
+      dom.restore();
+    }
+  });
+
+  it("drops a measurement already queued when cleanup runs", async () => {
+    const dom = installSuspendedFrameDom();
+    const originalSetTimeout = globalThis.setTimeout;
+    const originalClearTimeout = globalThis.clearTimeout;
+    const queued: Array<() => void> = [];
+    try {
+      const pair = await connectPair();
+      connected.push(pair);
+      globalThis.setTimeout = ((handler: TimerHandler) => {
+        queued.push(() => {
+          if (typeof handler === "function") handler();
+        });
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }) as unknown as typeof setTimeout;
+
+      const cleanup = pair.app.setupSizeChangedNotifications();
+      const pending = [
+        ...queued,
+        ...dom.rafCallbacks.map((callback) => () => callback(0)),
+      ];
+      cleanup();
+      globalThis.setTimeout = originalSetTimeout;
+      globalThis.clearTimeout = originalClearTimeout;
+      for (const run of pending) run();
+      await flushMacrotask();
+
+      expect(sizeChangedParams(pair.sentByApp)).toEqual([]);
+    } finally {
+      globalThis.setTimeout = originalSetTimeout;
+      globalThis.clearTimeout = originalClearTimeout;
+      dom.restore();
+    }
+  });
+});
