@@ -8,6 +8,8 @@ import { LATEST_PROTOCOL_VERSION } from "./types.js";
 import {
   AppBridge,
   buildAllowAttribute,
+  getPreferredDisplayMode,
+  getViewDisplayModes,
   getToolUiResourceUri,
   isToolVisibilityModelOnly,
   isToolVisibilityAppOnly,
@@ -3077,6 +3079,87 @@ describe("isToolVisibilityAppOnly", () => {
       bridge2.oncreatesamplingmessage = undefined;
       expect(bridge2.oncreatesamplingmessage).toBeUndefined();
     });
+  });
+});
+
+describe("getViewDisplayModes", () => {
+  it("returns undefined when neither the resource nor the app declares modes", () => {
+    expect(getViewDisplayModes(undefined)).toBeUndefined();
+    expect(getViewDisplayModes({}, {})).toBeUndefined();
+  });
+
+  it("prefers the resource's list over the app's, even an empty one", () => {
+    const app = { availableDisplayModes: ["inline" as const] };
+    expect(
+      getViewDisplayModes({ availableDisplayModes: ["fullscreen"] }, app),
+    ).toEqual(["fullscreen"]);
+    expect(getViewDisplayModes({ availableDisplayModes: [] }, app)).toEqual([]);
+  });
+
+  it("falls back to the app's list when the resource has no list", () => {
+    const app = { availableDisplayModes: ["pip" as const] };
+    expect(getViewDisplayModes({ prefersBorder: true }, app)).toEqual(["pip"]);
+    expect(
+      getViewDisplayModes({ availableDisplayModes: "inline" as never }, app),
+    ).toEqual(["pip"]);
+  });
+
+  it("leaves out values that it does not know", () => {
+    expect(
+      getViewDisplayModes({
+        availableDisplayModes: ["split", "inline", 1, null] as never,
+      }),
+    ).toEqual(["inline"]);
+  });
+});
+
+describe("getPreferredDisplayMode", () => {
+  const host = ["inline", "fullscreen"] as const;
+
+  it("returns a preference that the host offers and the resource lists", () => {
+    expect(
+      getPreferredDisplayMode(
+        {
+          availableDisplayModes: ["inline", "fullscreen"],
+          preferredDisplayMode: "fullscreen",
+        },
+        host,
+      ),
+    ).toBe("fullscreen");
+  });
+
+  it("returns the preference of a resource that lists no modes", () => {
+    expect(
+      getPreferredDisplayMode({ preferredDisplayMode: "fullscreen" }, host),
+    ).toBe("fullscreen");
+  });
+
+  it("does not infer a preference from the list", () => {
+    expect(getPreferredDisplayMode(undefined, host)).toBeUndefined();
+    expect(
+      getPreferredDisplayMode({ availableDisplayModes: ["fullscreen"] }, host),
+    ).toBeUndefined();
+  });
+
+  it("ignores a preference that the resource's list lacks", () => {
+    expect(
+      getPreferredDisplayMode(
+        {
+          availableDisplayModes: ["inline"],
+          preferredDisplayMode: "fullscreen",
+        },
+        host,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("ignores a preference that the host does not offer or know", () => {
+    expect(
+      getPreferredDisplayMode({ preferredDisplayMode: "pip" }, host),
+    ).toBeUndefined();
+    expect(
+      getPreferredDisplayMode({ preferredDisplayMode: "split" as never }, host),
+    ).toBeUndefined();
   });
 });
 
