@@ -236,6 +236,8 @@ function stringifyWithin(value: object, maxBytes: number): string | undefined {
   let json: string;
   try {
     json = JSON.stringify(value, function (this: unknown, key, item: unknown) {
+      // A `String` object is written as its text, so count it as that
+      if (item instanceof String) item = String.prototype.valueOf.call(item);
       const absent =
         item === undefined ||
         typeof item === "function" ||

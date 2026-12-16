@@ -905,6 +905,23 @@ describe("App <-> AppBridge integration", () => {
         await expect(rawSave({ holes: new Array(1000) })).rejects.toMatchObject(
           { code: -32602 },
         );
+        // A String object is written as its text. Each copy below would be
+        // counted as one byte if it were taken for an ordinary object, and
+        // the lot would then be serialized in full.
+        let readPastBoxed = false;
+        const boxed = new String("x".repeat(50));
+        await expect(
+          rawSave({
+            copies: [boxed, boxed, boxed],
+            rest: {
+              get more() {
+                readPastBoxed = true;
+                return 1;
+              },
+            },
+          }),
+        ).rejects.toMatchObject({ code: -32602 });
+        expect(readPastBoxed).toBe(false);
         const blanks = Object.fromEntries(
           Array.from({ length: 1000 }, (_, i) => [`k${i}`, undefined]),
         );
