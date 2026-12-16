@@ -524,17 +524,25 @@ This repository uses [npm trusted publishing](https://docs.npmjs.com/trusted-pub
 
 Before publishing releases, ensure the following are configured:
 
-1. **Trusted publisher on npm**: Configure the package to trust this GitHub repository
-   - Go to https://www.npmjs.com/package/@modelcontextprotocol/ext-apps/access
-   - Under "Trusted Publishers", click "Add trusted publisher"
-   - Select "GitHub Actions"
-   - Repository: `modelcontextprotocol/ext-apps`
-   - Workflow filename: `npm-publish.yml`
-   - Environment: `Release` (optional, for additional protection)
+1. **Trusted publisher on npm**: Configure every published package to trust this GitHub repository: `@modelcontextprotocol/ext-apps`, and each example in the `publish-examples` matrix of [`npm-publish.yml`](.github/workflows/npm-publish.yml) (see its `package.json` for the package name). With a recent npm 11 (`npm trust --help` must work), logged in as a maintainer of the package:
 
-2. **`Release` environment** (optional): Create a protected environment for additional safeguards
-   - Go to Settings > Environments > New environment
-   - Name it `Release`
+   ```bash
+   npm trust github @modelcontextprotocol/ext-apps \
+     --repo modelcontextprotocol/ext-apps \
+     --file npm-publish.yml \
+     --env Release \
+     --allow-publish
+   ```
+
+   - `--allow-publish` is needed because the workflow runs `npm publish`; without it a new trusted publisher only allows `npm stage publish`
+   - `--env Release` must match the environment of the publish jobs
+   - A new trusted publisher expires unless a publish succeeds with it within 2 days, so set it up shortly before a release
+   - The same can be done on npmjs.com, in the package's Settings, under "Trusted Publisher"
+   - A package must exist on npm before it can have a trusted publisher, so publish a new example once by hand before adding it to the matrix
+   - Once a release has gone out this way, set each package's publishing access to "Require two-factor authentication and disallow tokens"
+
+2. **`Release` environment**: The publish jobs run in the `Release` environment, and the trusted publishers above only accept a publish that comes from it
+   - Go to Settings > Environments > `Release`
    - Add required reviewers or other protection rules as needed
 
 ### Publishing a Release
@@ -570,6 +578,8 @@ To release a patch for an older version:
 3. Bump the patch version
 4. Create a GitHub Release targeting the release branch
 5. The package will be published with tag `release-0.1`
+
+The release runs the branch's own copy of `npm-publish.yml`. A branch cut from a tag older than the move to trusted publishing still publishes with a token, so bring that workflow up to date on the branch first.
 
 ### Testing Pre-releases
 

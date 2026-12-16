@@ -73,8 +73,18 @@ Some OpenAI Apps SDK features don't have MCP equivalents yet. These are marked &
 <td><code>_meta.ui.visibility</code> (<code>string[]</code>)</td>
 <td><code>&quot;public&quot;</code>/<code>&quot;private&quot;</code> → include/exclude <code>&quot;model&quot;</code> in array</td>
 </tr>
+<tr>
+<td><code>_meta[&quot;openai/ui&quot;].entrypoints</code></td>
+<td><code>_meta.ui.entrypoints</code></td>
+<td>Draft; <code>&quot;global&quot;</code> and <code>&quot;thread&quot;</code> only (see below)</td>
+</tr>
 </tbody>
 </table>
+<p><code>_meta[&quot;openai/ui&quot;].entrypoints</code> comes from OpenAI's <a href="https://github.com/openai/mcp-extensions/blob/39f91ad0bdf1435aadb879172ab2467d0e97cead/docs/spec.md#mcp-app-entrypoints" target="_blank" class="external">MCP extensions</a>. <code>_meta.ui.entrypoints</code> (draft specification) takes the same list of typed objects, and a server can declare both keys:</p>
+<ul>
+<li><code>{ &quot;type&quot;: &quot;global&quot; }</code> and <code>{ &quot;type&quot;: &quot;thread&quot; }</code> map as they are.</li>
+<li><code>{ &quot;type&quot;: &quot;file&quot; }</code> and deep links into a global entrypoint have no MCP Apps equivalent yet.</li>
+</ul>
 <h3 id="resource-metadata" class="tsd-anchor-link">Resource Metadata<a href="#resource-metadata" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <table>
 <thead>
@@ -104,6 +114,16 @@ Some OpenAI Apps SDK features don't have MCP equivalents yet. These are marked &
 <td><code>_meta[&quot;openai/widgetPrefersBorder&quot;]</code></td>
 <td><code>_meta.ui.prefersBorder</code></td>
 <td>Visual boundary preference</td>
+</tr>
+<tr>
+<td><code>_meta[&quot;openai/ui&quot;].availableDisplayModes</code></td>
+<td><code>_meta.ui.availableDisplayModes</code></td>
+<td>Display modes the View supports (<a href="https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#display-modes" target="_blank" class="external">OpenAI MCP extensions</a>)</td>
+</tr>
+<tr>
+<td><code>_meta[&quot;openai/ui&quot;].preferredDisplayMode</code></td>
+<td><code>_meta.ui.preferredDisplayMode</code></td>
+<td>Initial display mode; a hint that hosts may ignore</td>
 </tr>
 <tr>
 <td><code>_meta[&quot;openai/widgetDescription&quot;]</code></td>
@@ -427,6 +447,7 @@ Some OpenAI Apps SDK features don't have MCP equivalents yet. These are marked &
 </tbody>
 </table>
 <h3 id="state-persistence" class="tsd-anchor-link">State Persistence<a href="#state-persistence" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<p>OpenAI's widget state is one snapshot that can carry UI-only state (<code>privateContent</code>), state for the model (<code>modelContent</code>) and file ids (<code>imageIds</code>). MCP Apps has a separate request for each purpose:</p>
 <table>
 <thead>
 <tr>
@@ -438,16 +459,30 @@ Some OpenAI Apps SDK features don't have MCP equivalents yet. These are marked &
 <tbody>
 <tr>
 <td><code>window.openai.widgetState</code></td>
-<td>—</td>
-<td>Not directly available in MCP</td>
+<td><code>app.getHostContext()?.viewState</code></td>
+<td>Read it after <code>connect()</code>. <code>null</code> means nothing is saved</td>
 </tr>
 <tr>
-<td><code>window.openai.setWidgetState(state)</code></td>
+<td><code>window.openai.setWidgetState(state)</code>, or its <code>privateContent</code></td>
+<td><code>await app.setViewState(state)</code></td>
+<td>Kept by the host for this View instance and never shown to the model. Needs host support: check <code>app.getHostCapabilities()?.viewState</code>, and otherwise fall back to <code>localStorage</code> or server-side state</td>
+</tr>
+<tr>
+<td><code>setWidgetState({ modelContent })</code></td>
+<td><code>await app.updateModelContext({ content })</code></td>
+<td>The host does not hand model context back to the View: also keep a copy in the view state if you need it after a reload</td>
+</tr>
+<tr>
+<td><code>setWidgetState({ imageIds })</code></td>
 <td>—</td>
-<td>Use alternative mechanisms (<code>localStorage</code>, server-side state, etc.)</td>
+<td>Not yet implemented (see File Operations)</td>
 </tr>
 </tbody>
 </table>
+<pre><code class="typescript"><span class="hl-14">// Before (OpenAI)</span><br/><span class="hl-1">window</span><span class="hl-0">.</span><span class="hl-1">openai</span><span class="hl-0">.</span><span class="hl-2">setWidgetState</span><span class="hl-0">({</span><br/><span class="hl-0">  </span><span class="hl-1">modelContent:</span><span class="hl-0"> </span><span class="hl-3">&quot;Selected: M6 hex bolt&quot;</span><span class="hl-0">,</span><br/><span class="hl-0">  </span><span class="hl-1">privateContent:</span><span class="hl-0"> { </span><span class="hl-1">tab:</span><span class="hl-0"> </span><span class="hl-3">&quot;details&quot;</span><span class="hl-0"> },</span><br/><span class="hl-0">});</span><br/><span class="hl-4">const</span><span class="hl-0"> </span><span class="hl-11">saved</span><span class="hl-0"> = </span><span class="hl-1">window</span><span class="hl-0">.</span><span class="hl-1">openai</span><span class="hl-0">.</span><span class="hl-1">widgetState</span><span class="hl-0">?.</span><span class="hl-1">privateContent</span><span class="hl-0">;</span><br/><br/><span class="hl-14">// After (MCP Apps)</span><br/><span class="hl-10">if</span><span class="hl-0"> (</span><span class="hl-1">app</span><span class="hl-0">.</span><span class="hl-2">getHostCapabilities</span><span class="hl-0">()?.</span><span class="hl-1">viewState</span><span class="hl-0">) {</span><br/><span class="hl-0">  </span><span class="hl-10">await</span><span class="hl-0"> </span><span class="hl-1">app</span><span class="hl-0">.</span><span class="hl-2">setViewState</span><span class="hl-0">({ </span><span class="hl-1">version:</span><span class="hl-0"> </span><span class="hl-16">1</span><span class="hl-0">, </span><span class="hl-1">tab:</span><span class="hl-0"> </span><span class="hl-3">&quot;details&quot;</span><span class="hl-0"> });</span><br/><span class="hl-0">}</span><br/><span class="hl-10">await</span><span class="hl-0"> </span><span class="hl-1">app</span><span class="hl-0">.</span><span class="hl-2">updateModelContext</span><span class="hl-0">({</span><br/><span class="hl-0">  </span><span class="hl-1">content:</span><span class="hl-0"> [{ </span><span class="hl-1">type:</span><span class="hl-0"> </span><span class="hl-3">&quot;text&quot;</span><span class="hl-0">, </span><span class="hl-1">text:</span><span class="hl-0"> </span><span class="hl-3">&quot;Selected: M6 hex bolt&quot;</span><span class="hl-0"> }],</span><br/><span class="hl-0">});</span><br/><span class="hl-4">const</span><span class="hl-0"> </span><span class="hl-11">saved</span><span class="hl-0"> = </span><span class="hl-1">app</span><span class="hl-0">.</span><span class="hl-2">getHostContext</span><span class="hl-0">()?.</span><span class="hl-1">viewState</span><span class="hl-0">; </span><span class="hl-14">// after connect()</span>
+</code><button type="button">Copy</button></pre>
+
+<p>In React, <a href="../functions/_modelcontextprotocol_ext-apps_react.useViewState.html" class="tsd-kind-function"><code>useViewState</code></a> wraps the restore and the debounced save. See <a href="Patterns.html#persisting-view-state">Persisting view state</a> for the full pattern and its fallback.</p>
 <h3 id="file-operations-not-yet-in-mcp-apps" class="tsd-anchor-link">File Operations (Not Yet in MCP Apps)<a href="#file-operations-not-yet-in-mcp-apps" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <table>
 <thead>
