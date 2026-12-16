@@ -25,6 +25,10 @@ By default, the host application will try to connect to an MCP server at `http:/
 SERVERS='["http://localhost:1234/mcp", "http://localhost:5678/mcp"]' npm run start
 ```
 
+Tools that declare an entrypoint (`_meta.ui.entrypoints`, draft specification) are also offered below the form, as a user would open an app from a host's own UI ([`src/entrypoints.tsx`](src/entrypoints.tsx)):
+
+- **Apps** lists `"global"` entrypoints, and **In this conversation** lists `"thread"` ones. Clicking one calls the tool with `{}` and renders its View. This host has a single conversation, the page, so both open in the same place.
+
 ## Persistence
 
 Tool calls that have a View survive a reload of the host page: the host stores each call (server, tool, input and result) in its own `localStorage` and renders its View again from the stored input and result, without calling the tool again. Closing a call (×) removes it, and so does a reload while its server or tool is unavailable. To see a tool's new result after changing its code, call it again.

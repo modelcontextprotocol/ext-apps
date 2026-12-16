@@ -4,17 +4,20 @@ import { Component, type ErrorInfo, type ReactNode, StrictMode, Suspense, use, u
 import { createRoot } from "react-dom/client";
 import { callTool, connectToServer, getInitialDisplayMode, hasAppHtml, initializeApp, loadSandboxProxy, log, newAppBridge, restoreToolCalls, type AppConnection, type ServerInfo, type ToolCallInfo, type ModelContext, type AppMessage } from "./implementation";
 import { addStoredToolCall, removeStoredToolCall, setStoredToolCallResult } from "./storage";
+import { Entrypoints } from "./entrypoints";
 import { getTheme, toggleTheme, onThemeChange, type Theme } from "./theme";
 import styles from "./index.module.css";
 
 /**
  * Check if a tool is visible to the model (not app-only).
  * Tools with `visibility: ["app"]` should not be shown in tool lists.
+ * Parses `visibility` alone: a malformed sibling field must not make an app-only tool visible.
  */
 function isToolVisibleToModel(tool: { _meta?: Record<string, unknown> }): boolean {
-  const result = McpUiToolMetaSchema.safeParse(tool._meta?.ui);
+  const ui = tool._meta?.ui as { visibility?: unknown } | undefined;
+  const result = McpUiToolMetaSchema.shape.visibility.safeParse(ui?.visibility);
   if (!result.success) return true; // default: visible to model
-  const visibility = result.data.visibility;
+  const visibility = result.data;
   if (!visibility) return true; // default: visible to model
   return visibility.includes("model");
 }
@@ -153,6 +156,9 @@ function Host({ serversPromise }: HostProps) {
         initialTool={queryParams.tool}
         autoCall={queryParams.call}
       />
+      <Suspense>
+        <Entrypoints serversPromise={serversPromise} addToolCall={addToolCall} />
+      </Suspense>
     </>
   );
 }
