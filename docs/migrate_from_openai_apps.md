@@ -34,16 +34,24 @@ The server-side changes involve updating metadata structure and using helper fun
 | `_meta["openai/toolInvocation/invoked"]`       | —                                  | Not yet implemented                                         |
 | `_meta["openai/widgetAccessible"]` (`boolean`) | `_meta.ui.visibility` (`string[]`) | `true`/`false` → include/exclude `"app"` in array           |
 | `_meta["openai/visibility"]` (`string`)        | `_meta.ui.visibility` (`string[]`) | `"public"`/`"private"` → include/exclude `"model"` in array |
+| `_meta["openai/ui"].entrypoints`               | `_meta.ui.entrypoints`             | Draft; `"global"` and `"thread"` only (see below)           |
+
+`_meta["openai/ui"].entrypoints` comes from OpenAI's [MCP extensions](https://github.com/openai/mcp-extensions/blob/39f91ad0bdf1435aadb879172ab2467d0e97cead/docs/spec.md#mcp-app-entrypoints). `_meta.ui.entrypoints` (draft specification) takes the same list of typed objects, and a server can declare both keys:
+
+- `{ "type": "global" }` and `{ "type": "thread" }` map as they are.
+- `{ "type": "file" }` and deep links into a global entrypoint have no MCP Apps equivalent yet.
 
 ### Resource Metadata
 
-| OpenAI                                | MCP Apps                 | Notes                                                                   |
-| ------------------------------------- | ------------------------ | ----------------------------------------------------------------------- |
-| `_meta["openai/widgetCSP"]`           | `_meta.ui.csp`           | See [CSP field mapping](#csp-field-mapping) below                       |
-| —                                     | `_meta.ui.permissions`   | MCP adds: permissions for camera, microphone, geolocation, clipboard    |
-| `_meta["openai/widgetDomain"]`        | `_meta.ui.domain`        | Dedicated sandbox origin                                                |
-| `_meta["openai/widgetPrefersBorder"]` | `_meta.ui.prefersBorder` | Visual boundary preference                                              |
-| `_meta["openai/widgetDescription"]`   | —                        | Not yet implemented; use `app.updateModelContext()` for dynamic context |
+| OpenAI                                     | MCP Apps                         | Notes                                                                                                                                    |
+| ------------------------------------------ | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `_meta["openai/widgetCSP"]`                | `_meta.ui.csp`                   | See [CSP field mapping](#csp-field-mapping) below                                                                                        |
+| —                                          | `_meta.ui.permissions`           | MCP adds: permissions for camera, microphone, geolocation, clipboard                                                                     |
+| `_meta["openai/widgetDomain"]`             | `_meta.ui.domain`                | Dedicated sandbox origin                                                                                                                 |
+| `_meta["openai/widgetPrefersBorder"]`      | `_meta.ui.prefersBorder`         | Visual boundary preference                                                                                                               |
+| `_meta["openai/ui"].availableDisplayModes` | `_meta.ui.availableDisplayModes` | Display modes the View supports ([OpenAI MCP extensions](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#display-modes)) |
+| `_meta["openai/ui"].preferredDisplayMode`  | `_meta.ui.preferredDisplayMode`  | Initial display mode; a hint that hosts may ignore                                                                                       |
+| `_meta["openai/widgetDescription"]`        | —                                | Not yet implemented; use `app.updateModelContext()` for dynamic context                                                                  |
 
 ### Resource MIME Type
 
@@ -275,10 +283,34 @@ Client-side migration involves replacing the implicit `window.openai` global wit
 
 ### State Persistence
 
-| OpenAI                                | MCP Apps | Notes                                                                |
-| ------------------------------------- | -------- | -------------------------------------------------------------------- |
-| `window.openai.widgetState`           | —        | Not directly available in MCP                                        |
-| `window.openai.setWidgetState(state)` | —        | Use alternative mechanisms (`localStorage`, server-side state, etc.) |
+OpenAI's widget state is one snapshot that can carry UI-only state (`privateContent`), state for the model (`modelContent`) and file ids (`imageIds`). MCP Apps has a separate request for each purpose:
+
+| OpenAI                                                         | MCP Apps                                    | Notes                                                                                                                                                                                                  |
+| -------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `window.openai.widgetState`                                    | `app.getHostContext()?.viewState`           | Read it after `connect()`. `null` means nothing is saved                                                                                                                                               |
+| `window.openai.setWidgetState(state)`, or its `privateContent` | `await app.setViewState(state)`             | Kept by the host for this View instance and never shown to the model. Needs host support: check `app.getHostCapabilities()?.viewState`, and otherwise fall back to `localStorage` or server-side state |
+| `setWidgetState({ modelContent })`                             | `await app.updateModelContext({ content })` | The host does not hand model context back to the View: also keep a copy in the view state if you need it after a reload                                                                                |
+| `setWidgetState({ imageIds })`                                 | —                                           | Not yet implemented (see File Operations)                                                                                                                                                              |
+
+```typescript
+// Before (OpenAI)
+window.openai.setWidgetState({
+  modelContent: "Selected: M6 hex bolt",
+  privateContent: { tab: "details" },
+});
+const saved = window.openai.widgetState?.privateContent;
+
+// After (MCP Apps)
+if (app.getHostCapabilities()?.viewState) {
+  await app.setViewState({ version: 1, tab: "details" });
+}
+await app.updateModelContext({
+  content: [{ type: "text", text: "Selected: M6 hex bolt" }],
+});
+const saved = app.getHostContext()?.viewState; // after connect()
+```
+
+In React, {@link @modelcontextprotocol/ext-apps/react!useViewState `useViewState`} wraps the restore and the debounced save. See [Persisting view state](./patterns.md#persisting-view-state) for the full pattern and its fallback.
 
 ### File Operations (Not Yet in MCP Apps)
 

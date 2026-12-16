@@ -225,6 +225,21 @@ interface UIResourceMeta {
    * - omitted: host decides border
    */
   prefersBorder?: boolean,
+  /**
+   * Display modes that the view supports. See Display Modes section for details.
+   *
+   * @example
+   * ["inline", "fullscreen"]
+   */
+  availableDisplayModes?: Array<"inline" | "fullscreen" | "pip">,
+  /**
+   * Display mode in which the view prefers to be first shown. A hint: the host MAY ignore it.
+   * See Display Modes section for details.
+   *
+   * @example
+   * "fullscreen"
+   */
+  preferredDisplayMode?: "inline" | "fullscreen" | "pip",
 }
 ```
 
@@ -254,6 +269,8 @@ The resource content is returned via `resources/read`:
         };
         domain?: string;
         prefersBorder?: boolean;
+        availableDisplayModes?: Array<"inline" | "fullscreen" | "pip">;
+        preferredDisplayMode?: "inline" | "fullscreen" | "pip";
       };
     };
   }];
@@ -262,7 +279,7 @@ The resource content is returned via `resources/read`:
 
 #### Metadata Location
 
-`UIResourceMeta` (CSP, permissions, domain, prefersBorder) may be provided on either or both:
+`UIResourceMeta` (CSP, permissions, domain, prefersBorder, display modes) may be provided on either or both:
 
 - **`resources/list`:** On the resource entry's `_meta.ui` field. Useful as a static default that hosts can review at connection time.
 - **`resources/read`:** On each content item's `_meta.ui` field. Useful for per-response overrides or dynamic metadata that is only known at read time.
@@ -349,6 +366,15 @@ interface McpUiToolMeta {
    * - "app": Tool callable by the app from this server only
    */
   visibility?: Array<"model" | "app">;
+  /** Ways for the user to open this tool's View from the Host's own UI. See Entrypoints below. */
+  entrypoints?: McpUiEntrypoint[];
+}
+
+interface McpUiEntrypoint {
+  /** Kind of entrypoint. This specification defines "global" and "thread". */
+  type: string;
+  /** The definition of a type can add fields. */
+  [key: string]: unknown;
 }
 
 interface Tool {
@@ -419,6 +445,106 @@ Example (app-only tool, hidden from model):
 - **tools/list behavior:** Host MUST NOT include tools in the agent's tool list when their visibility does not include `"model"` (e.g., `visibility: ["app"]`)
 - **tools/call behavior:** Host MUST reject `tools/call` requests from apps for tools that don't include `"app"` in visibility
 - Cross-server tool calls are always blocked for app-only tools
+- `visibility` governs calls from the agent and from apps, not the call that Host makes when the user opens an entrypoint (see Entrypoints)
+
+#### Entrypoints:
+
+A View is normally created when the agent calls its tool. With `entrypoints`, a Server marks a tool whose View the user can also open directly from the Host's own UI.
+
+_Note (non-normative): prior art._ This section builds on the entrypoints of OpenAI's [MCP extensions](https://github.com/openai/mcp-extensions/blob/39f91ad0bdf1435aadb879172ab2467d0e97cead/docs/spec.md#mcp-app-entrypoints) specification, which declares the same list of typed objects under `_meta["openai/ui"].entrypoints`. A Server can declare both keys. Not defined here: its `"file"` type, deep links into a global entrypoint, and an order of precedence for an entrypoint's icon.
+
+This specification defines two types:
+
+| `type`     | The user opens the View...                    | Arguments of the call |
+| ---------- | --------------------------------------------- | --------------------- |
+| `"global"` | as a starting point, e.g. from a list of apps | `{}`                  |
+| `"thread"` | inside the conversation that they are in      | `{}`                  |
+
+The type `"file"` is reserved for a future revision, for a View that opens files of some kinds.
+
+Example (tool that the user can open directly):
+
+```json
+{
+  "name": "open_inbox",
+  "title": "Inbox",
+  "description": "Show the user's inbox",
+  "inputSchema": { "type": "object" },
+  "annotations": { "readOnlyHint": true },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://mail-server/inbox",
+      "entrypoints": [{ "type": "global" }]
+    }
+  }
+}
+```
+
+- `entrypoints` is a list of objects, each with a `type`. It has an effect only on a tool that declares a UI resource
+- A tool MAY declare several types. Declaring the same `"global"` or `"thread"` entry twice is the same as declaring it once
+- A `type` without a `/` is reserved for this specification. A Host that defines its own SHOULD prefix it with a reversed domain name that it owns (e.g., `com.example/custom`)
+- Host reads the entries one by one. It MUST ignore an entry whose `type` it does not support or that is malformed (not an object with a string `type`, or not as its type requires), and MUST NOT reject the other entries or the tool because of it
+- "Conversation" below means one sequence of messages and tool calls between a user and the agent, which other documents and some Hosts call a thread. The type is named `"thread"` to match prior art
+
+The rules that follow apply to every type. The subsection of each type adds its own.
+
+**Server behavior:**
+
+- On success, a call made to open an entrypoint MUST return a result from which the View can render
+- Such a call SHOULD NOT change anything: opening a View is not a request to act. If every call of the tool is read-only, the Server SHOULD say so with `annotations.readOnlyHint: true`
+- Server MUST NOT assume that the result stays out of the model's context
+- The tool remains an ordinary tool. The agent can still call it, with or without arguments, as `visibility` allows
+
+**Host behavior:**
+
+- Host MAY offer entrypoints anywhere in its own UI, and MAY leave any of them out. It SHOULD label each with the tool's display name (`title`, then `annotations.title`, then `name`), and MAY show the tool's `icons` and `description`
+- Host MUST NOT open as an entrypoint a tool that its Server has not declared as one, with a type that Host supports: without the declaration, nothing says which arguments the tool accepts
+- Host MUST NOT offer or open an entrypoint of a tool that it would not otherwise allow to be called for that user
+- To open an entrypoint, Host calls the tool with the arguments that the type defines, or asks the agent to make that call, and renders the View as for any other tool call (see Lifecycle)
+- Host MUST NOT open an entrypoint except on a user action in Host's own UI; building or previewing the list does not count, and a View or Server cannot trigger it. Following a link in content that Host displays, or one passed to `ui/open-link`, is not such an action. Host MAY still prefetch the UI resource (see Behavior), and a View's own `tools/call` of the tool is governed by Visibility
+- A page reload or a restored session is not a user action: Host MAY show the result that it kept instead of calling the tool again, but only to the same user, and only while that user can still call the Server's tools. Whether opening an entrypoint again makes a new call or returns to the View of an earlier one is up to Host
+- `visibility` does not apply to the call that Host makes to open an entrypoint, so a tool with `visibility: ["app"]` can be opened by the user and stay hidden from the agent. A Host that can only open entrypoints through the agent MUST leave out a tool whose `visibility` lacks `"model"`
+- The title, description and icons are chosen by the Server and appear in Host's own UI, where they can imitate the Host or another Server. Host SHOULD show which Server each entrypoint comes from, and SHOULD treat a new or changed entrypoint as it treats a new tool. Core MCP's precautions for `icons` apply
+- This section changes nothing in how a Host enables tools or handles consent for tool calls. Whether the user action also counts as consent is for the Host to decide
+
+**View behavior:**
+
+- View SHOULD render from the tool result that Host sends it (`ui/notifications/tool-result`), without calling the tool again
+
+_Note (non-normative):_ what a Host keeps for a tool call, such as its result or state that its View saved, does not carry over to a new call. A Host that wants it to last when the user opens an entrypoint again returns to the earlier call.
+
+##### `"global"`
+
+```typescript
+interface McpUiGlobalEntrypoint {
+  type: "global";
+}
+```
+
+The View is a useful starting point, with no earlier tool call or message from the agent, and is not opened from within a conversation. A list of apps is the typical place for it.
+
+- **Server:** The tool MUST accept empty arguments (`{}`), so its `inputSchema` has no required properties
+- **Host:** Host opens the entrypoint with `{}` as arguments. It MAY leave out a tool whose `inputSchema` has required properties
+- **Host:** Whether Host starts a conversation for the View, and which conversation the View's `ui/message` and `ui/update-model-context` requests then reach, is up to Host
+- **View:** View MUST NOT assume that it gets a new conversation or a new View each time it is opened, nor that it returns to an earlier one
+
+_Note (non-normative):_ Hosts differ here. One may start a new conversation, with a new View, each time the user opens the entrypoint. Another may give the entrypoint a conversation of its own and return to it: the prior art speaks of "the global entrypoint's thread".
+
+##### `"thread"`
+
+```typescript
+interface McpUiThreadEntrypoint {
+  type: "thread";
+}
+```
+
+The View is useful inside a conversation that already exists, for instance in a panel or a tab beside it. The user opens it from within that conversation, and it belongs to that conversation.
+
+- **Server:** The tool MUST accept empty arguments (`{}`), so its `inputSchema` has no required properties. The call carries nothing that identifies the conversation
+- **Host:** Host offers the entrypoint inside a conversation, and opens it with `{}` as arguments
+- **Host:** The tool call and its result belong to the conversation in which the user opened the entrypoint. Host MAY add them to that conversation's context, and MUST NOT add them to another conversation's
+- **Host:** `ui/message` and `ui/update-model-context` requests from the View MUST reach that conversation and no other
+- **Host:** Each conversation has its own View. Host MUST NOT show in one conversation a View, or a tool result, that was opened from this entrypoint in another: opening it there is a new call
 
 #### Benefits:
 
@@ -609,6 +735,7 @@ interface McpUiAppCapabilities {
   };
   /**
    * Display modes the app supports. See Display Modes section for details.
+   * @deprecated Declare `_meta.ui.availableDisplayModes` on the UI resource.
    * @example ["inline", "fullscreen"]
    */
   availableDisplayModes?: Array<"inline" | "fullscreen" | "pip">;
@@ -672,6 +799,11 @@ interface HostContext {
     bottom: number;
     left: number;
   };
+  /**
+   * State last saved for this View instance, or null if nothing is saved.
+   * Sent only in the ui/initialize result. See View State Persistence.
+   */
+  viewState?: Record<string, unknown> | null;
 }
 ```
 
@@ -773,6 +905,13 @@ interface HostCapabilities {
    * the model's context for future turns.
    */
   updateModelContext?: SupportedContentBlockModalities;
+  /** Host supports saving View state via ui/set-view-state. */
+  viewState?: {
+    /** Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens, serialized as RFC 8785 Section 3.2.2 specifies (as `JSON.stringify` does). */
+    maxBytes: number;
+    /** The View gets the saved state but cannot change it, for example in a shared conversation. */
+    readOnly?: boolean;
+  };
   /** Host supports receiving content messages (ui/message) from the view. */
   message?: SupportedContentBlockModalities;
   /**
@@ -866,26 +1005,41 @@ type McpUiDisplayMode = "inline" | "fullscreen" | "pip";
 
 #### Declaring Support
 
-**View (`appCapabilities.availableDisplayModes`):**
+**View (`_meta.ui.availableDisplayModes` on the UI resource):**
 
-Views declare which display modes they support in the `ui/initialize` request via `appCapabilities.availableDisplayModes`. This allows hosts to only offer display mode options that the view can handle.
+Servers declare which display modes a View supports in the `_meta.ui.availableDisplayModes` of its UI resource (see Metadata Location). The Host has the resource before it renders the View, so it can choose a supported mode from the start, and only offer display mode options that the View can handle.
 
-```typescript
-// Example: View declares support for inline and fullscreen
+```json
 {
-  method: "ui/initialize",
-  params: {
-    appCapabilities: {
-      availableDisplayModes: ["inline", "fullscreen"]
-    },
-    // ...
+  "uri": "ui://map-server/map",
+  "mimeType": "text/html;profile=mcp-app",
+  "text": "<!DOCTYPE html><html>...</html>",
+  "_meta": {
+    "ui": {
+      "availableDisplayModes": ["inline", "fullscreen"],
+      "preferredDisplayMode": "fullscreen"
+    }
   }
 }
 ```
 
+> **Deprecation notice:** `appCapabilities.availableDisplayModes`, which the View sends in the `ui/initialize` request, is deprecated, because the Host learns it only after it has rendered the View. It will be removed in a future version. Until then, Views SHOULD keep sending the same list there, for Hosts that do not read the resource's, and Hosts use it when the resource has none.
+
+Below, the View's **declared modes** are the resource's `_meta.ui.availableDisplayModes` if it is set, otherwise `appCapabilities.availableDisplayModes` if it is set. If neither is set, the View has no declared modes.
+
 **Host (`HostContext.availableDisplayModes`):**
 
 Hosts declare which display modes they support in `HostContext.availableDisplayModes`. Views should check this before requesting a mode change.
+
+#### Preferred Display Mode
+
+A UI resource can name the display mode in which its View prefers to be first shown, in `_meta.ui.preferredDisplayMode`. This suits Views that are mainly useful on a large surface, such as an editor, a dashboard or a map.
+
+The preference is a hint. The Host chooses how it first shows the View and how much weight it gives to the preference, for example when several Views prefer `fullscreen` at once. It has the preference before it renders the View, so it applies it then or not at all, and the user does not see the View move. The View learns the outcome from `hostContext.displayMode` in the `ui/initialize` result. To change mode later, Views use `ui/request-display-mode`.
+
+Without a preference, a View usually starts `inline`, but that too is the Host's choice, and Hosts differ: a View that lists several modes and cares which comes first should set one.
+
+Note (non-normative): the names, meaning and place of both resource fields follow OpenAI's [MCP extensions](https://github.com/openai/mcp-extensions/blob/39f91ad0bdf1435aadb879172ab2467d0e97cead/docs/spec.md#display-modes), which define them under `_meta["openai/ui"]` on the UI resource content item. A Server can declare both keys. That document describes a Host that starts in `fullscreen` a View that lists both `inline` and `fullscreen` and sets no preference.
 
 #### Requesting Changes
 
@@ -897,16 +1051,27 @@ Hosts notify views of display mode changes via `ui/notifications/host-context-ch
 
 #### Requirements
 
+**Server behavior:**
+- Server SHOULD declare all display modes that the View supports in the resource's `_meta.ui.availableDisplayModes`.
+- Server MUST NOT set `_meta.ui.preferredDisplayMode` to a mode that the View does not support, and MUST list it in `_meta.ui.availableDisplayModes` if it sets both.
+
 **View behavior:**
-- View MUST declare all display modes it supports in `appCapabilities.availableDisplayModes` during initialization.
+- View whose resource does not set `_meta.ui.availableDisplayModes` MUST declare all display modes it supports in `appCapabilities.availableDisplayModes` during initialization. View whose resource sets it SHOULD declare the same list there.
 - View MUST check if the requested mode is in `availableDisplayModes` from host context before requesting a mode change.
 - View MUST handle the response mode differing from the requested mode.
+- View MUST handle being shown in a display mode other than `_meta.ui.preferredDisplayMode`.
 
 **Host behavior:**
-- Host MUST NOT switch the View to a display mode that does not appear in its `appCapabilities.availableDisplayModes`, if set.
+- Host MUST NOT switch the View to a display mode that does not appear in its declared modes, if it has any.
+- Host SHOULD first show the View in a mode that the resource's `_meta.ui.availableDisplayModes` lists, if it is set and Host offers one of them.
 - Host MUST return the resulting mode (whether updated or not) in the response to `ui/request-display-mode`.
 - If the requested mode is not available, Host SHOULD return the current display mode in the response.
-- Host MAY decline display mode requests from Views that did not declare said modes in their capabilities.
+- Host MAY decline display mode requests from Views that did not declare said modes.
+- Host MUST ignore a value of `_meta.ui.availableDisplayModes` or `_meta.ui.preferredDisplayMode` that it does not know, and MUST NOT refuse to render the View because of it.
+- Host MAY ignore `_meta.ui.preferredDisplayMode`, for example in favor of a choice the user has made, when it renders again the View of an earlier tool call, or by declining to start a View in `fullscreen` or `pip` without a user action.
+- Host MUST ignore `_meta.ui.preferredDisplayMode` if the resource sets `_meta.ui.availableDisplayModes` and that list lacks it.
+- Host SHOULD NOT use `_meta.ui.preferredDisplayMode` to change the display mode of a View that it already shows.
+- Host that applies `_meta.ui.preferredDisplayMode` SHOULD report the resulting mode in `hostContext.displayMode` of its `ui/initialize` result.
 
 ### Theming
 
@@ -1288,6 +1453,48 @@ Host behavior:
 - If multiple updates are received before the next user message, Host SHOULD only send the last update to the model
 - MAY display context updates to the user
 
+`ui/set-view-state` - Save the View's state for the next time it is rendered
+
+```typescript
+// Request
+{
+  jsonrpc: "2.0",
+  id: 4,
+  method: "ui/set-view-state",
+  params: {
+    state: Record<string, unknown> | null  // Replaces any saved state; null clears it
+  }
+}
+
+// Success Response
+{
+  jsonrpc: "2.0",
+  id: 4,
+  result: {}  // Empty result on success
+}
+
+// Error Response (if denied or failed)
+{
+  jsonrpc: "2.0",
+  id: 4,
+  error: {
+    code: -32602 | -32603,  // Invalid params: this state cannot or will not be stored | Internal error: it cannot be stored now
+    message: "View state too large" | "View state is read-only" | "Storage unavailable"
+  }
+}
+```
+
+The View MAY send this request to save state that it wants back the next time it is rendered, for example after a page reload or when the conversation is reopened. The View MUST NOT send it unless the Host advertised `hostCapabilities.viewState`, and SHOULD NOT send it if that has `readOnly: true`. Each request replaces the saved state as a whole: there is no merge, and no key parameter. The result is empty, and the View MUST ignore result fields that it does not know. See [View State Persistence](#view-state-persistence).
+
+Host behavior:
+- MUST answer with success only after that state, or a newer one from the same View, has been stored so that it survives both a reload of the View and a reload of the Host
+- MUST apply requests from one View in the order received
+- MUST answer with an error when it did not advertise `hostCapabilities.viewState` to this View, and with `-32602` when it advertised `readOnly: true`
+- MAY coalesce requests that arrive while a write is in progress: it then stores only the newest and answers each of them with the outcome of that one write. It MUST first refuse those that are larger than `maxBytes`, so that they neither succeed nor make others fail
+- MUST answer with an error, and leave the saved state as it was, when it cannot or will not store the new state whole, for example when it is larger than `maxBytes`
+- SHOULD use `-32602` (Invalid params) for a state that it cannot or will not store as given, for example one that is larger than `maxBytes`, is neither an object nor `null`, or is refused by an automated scan, and `-32603` (Internal error) when it cannot store the state now, so that the View can tell "never" from "try again later"
+- MUST NOT add the saved state to the model's context, sampling requests included, or send it to the MCP server, so that a View can keep what the user has not chosen to send, such as an unsent draft
+
 #### Requests (Host → App)
 
 When Apps declare the `tools` capability, the Host can send standard MCP tool requests to the App:
@@ -1522,6 +1729,8 @@ The View MAY send this notification to request that the host tear it down. This 
 
 Host MAY send this notification when any context field changes (e.g., theme toggle, display mode change, device orientation change, window/panel resize). This notification contains partial updates - the View SHOULD merge received fields with its current context state.
 
+The Host MUST NOT send `viewState` in this notification (see [View State Persistence](#view-state-persistence)).
+
 #### Reserved Messages (Sandbox Proxy)
 
 These messages are reserved for web-based hosts that implement the recommended double-iframe sandbox architecture:
@@ -1635,6 +1844,10 @@ sequenceDiagram
       UI ->> H: ui/update-model-context
       H ->> H: Store model context (overwrite existing)
       H -->> UI: ui/update-model-context response
+    else View state
+      UI ->> H: ui/set-view-state
+      H ->> H: Store view state (overwrite existing)
+      H -->> UI: ui/set-view-state response
     else Log
       UI ->> H: notifications/message
       H ->> H: Record log for debugging/telemetry
@@ -1778,6 +1991,46 @@ await client.callTool("get_weather", { location: "New York" });
 This pattern enables interactive, self-updating views.
 
 Note: Tools with `visibility: ["app"]` are hidden from the agent but remain callable by apps via `tools/call`. This enables UI-only interactions (refresh buttons, form submissions) without exposing implementation details to the model. See the Visibility section under Resource Discovery for details.
+
+### View State Persistence
+
+A View loses what it holds in memory when its iframe is destroyed: on page reload, when a conversation is reopened, or when the Host unmounts it, for example to save memory. The Host re-sends the tool input and tool result, but not what the user did afterwards (a selected tab, a half-filled form, a map's position). `ui/set-view-state` lets the View give that state to the Host, and `hostContext.viewState` hands it back.
+
+**Scope:**
+
+- View state belongs to one View instance: the View that the Host renders for one tool call, whoever initiated that call (the agent, the user or the Host), however often it renders it. This section does not define View instances for Views created in any other way (for example a View that is not tied to a tool call).
+- The Host MUST derive the storage key itself, from at least the user, the user's connection to the MCP server as the Host records it (not only the server's URL), and the View instance. The key stays the same each time the Host renders that View instance. The View cannot name or influence it.
+- The Host MUST NOT hand a View state that was saved by another View instance, another server or another user, except as Copies below allows.
+- Where the state is kept is the Host's choice. A Host MAY let it follow the user to another device.
+- These rules govern only the state saved with `ui/set-view-state`. A wider scope (per conversation, per device, per account) would be a separate capability with its own rules.
+
+**Copies:**
+
+- When the user forks, branches or edits a conversation, the View in the copy is a new View instance. It starts with `null` or, at the Host's choice, with a copy of the saved state. Later saves to one do not change the other.
+- When the user shares a conversation, the Host MAY hand the saved state to the View that it renders for another user, or hand back `null`. A Host that hands it over MUST advertise `readOnly: true` there, and SHOULD tell the user who shares that the state of Views is included.
+
+Note (non-normative): opening a View again in a way that makes a new tool call creates a new View instance. A Host that lets the user open a View from its own UI, and wants the state to last, returns to the earlier call.
+
+**Handing state back:**
+
+- A Host that advertises `hostCapabilities.viewState` in a `ui/initialize` result MUST include `hostContext.viewState` in that same result. `null` means that nothing is saved: nothing was ever saved, the last save cleared it, or the Host evicted it.
+- A Host that cannot read the saved state for this render, or has not read it by the time it answers `ui/initialize`, MUST NOT advertise `hostCapabilities.viewState` in that result, so that the View cannot overwrite state that it has not seen.
+- A Host that does not advertise `hostCapabilities.viewState` MUST NOT send `hostContext.viewState`.
+- The Host MUST NOT send `viewState` in `ui/notifications/host-context-changed`: it does not echo saves.
+- After a successful save, an SDK that exposes host context to the View SHOULD set `viewState` in its own copy of the host context to the state it sent.
+- Two open copies of one View instance (for example in two tabs) do not see each other's saves, and the last successful save wins.
+- The View applies saved state on top of the tool input and tool result, which the Host still re-sends. Saved state may have been written by an older version of the View, so Views SHOULD version it.
+
+**Limits and lifetime:**
+
+- `maxBytes` SHOULD be at least 65536. Hosts MAY refuse other values that they cannot store, such as deeply nested ones.
+- The size that `maxBytes` limits is the length in bytes of the state as UTF-8 JSON with no whitespace between tokens, with its literals, strings and numbers serialized as [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) Section 3.2.2 specifies. The order of object properties does not change it. This is how ECMAScript's `JSON.stringify` serializes a state whose strings are well-formed Unicode, so in JavaScript the size is `new TextEncoder().encode(JSON.stringify(state)).length`. Serializers in other languages can write the same value at another length (`1e-07` for `1e-7`, `\u000a` for `\n`): a Host or View that uses one applies the RFC's rules when it measures.
+- Views SHOULD save as changes happen, debounced, because a View can be destroyed before `ui/resource-teardown` can reach it, for example when the Host's own page is reloaded, closed or crashes. A View MAY also save while handling `ui/resource-teardown`, and SHOULD then wait for the save's response before it answers; the Host SHOULD answer that save before it tears the View down.
+- Saved state SHOULD NOT outlive its View instance: Hosts SHOULD delete it with the conversation that holds the tool call, or, for a tool call that is in no conversation, when the Host discards that call. Hosts SHOULD also delete it when the user removes the server, and with the user's account. Hosts MAY evict it earlier.
+
+A View that wants the model or the MCP server to know something sends it itself, for example with `ui/update-model-context`, a tool call, or the result of a tool that it provides.
+
+Note: View state is the counterpart of the UI-only part of the OpenAI Apps SDK's [widget state](https://developers.openai.com/plugins/build/chatgpt-ui#manage-state) (`window.openai.widgetState` and `setWidgetState()`). There, one snapshot can carry both `privateContent`, which only the UI sees, and `modelContent`, which the model sees. In MCP Apps these are two requests: `ui/set-view-state` for the former and [`ui/update-model-context`](#uiupdate-model-context) for the latter. The Host does not hand model context back to the View, so a View that needs it after a reload also keeps a copy in its view state.
 
 ### App-Provided Tools
 
@@ -2405,7 +2658,7 @@ This specification defines the Minimum Viable Product (MVP) for MCP Apps.
 **Other Advanced Features (see Future Considerations):**
 
 - Support multiple UI resources in a tool response
-- State persistence and restoration
+- State persistence and restoration beyond a single View instance (see [View State Persistence](#view-state-persistence))
 - Custom sandbox policies per resource
 - View-to-View communication
 - Screenshot/preview generation APIs
@@ -2702,10 +2955,28 @@ App tools MUST be tied to the app's lifecycle:
 - Hosts MUST NOT persist app tool registrations across sessions
 - Calling a tool from a closed app MUST return an error
 
+#### 6. Entrypoints
+
+An entrypoint puts a Server's tool in the Host's own UI.
+
+- **Imitation:** An entrypoint's title, description and icons are Server content. Hosts SHOULD show which Server each entrypoint comes from
+- **Unrequested calls:** Opening an entrypoint is a tool call. Hosts MUST make it only on a user action in their own UI (see Entrypoints), never because a View, a Server or displayed content asked for it
+
+#### 7. View State
+
+`ui/set-view-state` stores data written by untrusted View code and hands it back in a later session.
+
+- Hosts MUST treat saved state as opaque: store it, hand it back to that View instance, and never interpret or render it. Automated policy or content scanning is the one exception: when such a scan objects, a Host MAY refuse the save with an error (`-32602`), or evict what it has already stored, so that the next render gets `null`.
+- A View instance created for a new tool call starts with `null`, so saved state gives that View no identifier that carries from one conversation to another. Copies are the exception: a View can put an identifier in its state and read it in a fork, or as rendered for the recipient of a shared conversation.
+- The recipient of a shared conversation may see the saved state, and the View rendered for them can send it to the server as that recipient. A Host that cannot make this clear to the user who shares SHOULD hand back `null`.
+- Hosts SHOULD limit write rate and total storage per user, and refuse a write with an error rather than drop it silently.
+- Views SHOULD NOT save credentials or access tokens. Hosts SHOULD protect saved state as they protect conversation content.
+
 ### Other risks
 
 - **Social engineering:** UI can still display misleading content. Hosts should clearly indicate sandboxed UI boundaries.
 - **Resource consumption:** Malicious View can consume CPU/memory. Hosts should implement resource limits.
+- **Preferred display mode:** A View that starts in `fullscreen` or `pip` gets a large or floating surface before the user has seen it in the conversation, which can help it imitate Host UI. A Host that starts a View in `fullscreen` or `pip` should keep its own controls visible, naming the app and offering a way out.
 
 ## Reservations in MCP
 

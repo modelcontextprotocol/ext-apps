@@ -98,6 +98,41 @@
   }
 }
 
+/* Tools that the user can open directly (`_meta.ui.entrypoints`) */
+.entrypoints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  max-width: 480px;
+  margin: 1rem auto 0;
+  font-weight: 600;
+
+  button {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+    background: none;
+    font-size: inherit;
+    color: var(--color-text);
+    cursor: pointer;
+
+    &:hover {
+      background-color: var(--color-bg-secondary);
+    }
+  }
+
+  .entrypointServer {
+    font-size: 0.75rem;
+    font-weight: normal;
+    color: var(--color-text-secondary);
+  }
+}
+
 .toolCallInfoPanel {
   display: flex;
   flex-direction: column;
@@ -170,6 +205,28 @@
     border-radius: 0;
     display: flex;
     flex-direction: column;
+
+    /* Host controls stay visible above the app: its name and a way out */
+    .fullscreenBar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+      font-family: monospace;
+
+      /* The name comes from the server: it must not push the button away */
+      span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      button {
+        flex-shrink: 0;
+      }
+    }
 
     /* Hide collapsible panels in fullscreen */
     .collapsiblePanel {

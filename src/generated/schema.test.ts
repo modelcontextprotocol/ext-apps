@@ -79,6 +79,14 @@ export type McpUiHostStylesSchemaInferredType = z.infer<
   typeof generated.McpUiHostStylesSchema
 >;
 
+export type McpUiSetViewStateRequestSchemaInferredType = z.infer<
+  typeof generated.McpUiSetViewStateRequestSchema
+>;
+
+export type McpUiSetViewStateResultSchemaInferredType = z.infer<
+  typeof generated.McpUiSetViewStateResultSchema
+>;
+
 export type McpUiResourceTeardownRequestSchemaInferredType = z.infer<
   typeof generated.McpUiResourceTeardownRequestSchema
 >;
@@ -121,6 +129,18 @@ export type McpUiRequestDisplayModeResultSchemaInferredType = z.infer<
 
 export type McpUiToolVisibilitySchemaInferredType = z.infer<
   typeof generated.McpUiToolVisibilitySchema
+>;
+
+export type McpUiEntrypointSchemaInferredType = z.infer<
+  typeof generated.McpUiEntrypointSchema
+>;
+
+export type McpUiGlobalEntrypointSchemaInferredType = z.infer<
+  typeof generated.McpUiGlobalEntrypointSchema
+>;
+
+export type McpUiThreadEntrypointSchemaInferredType = z.infer<
+  typeof generated.McpUiThreadEntrypointSchema
 >;
 
 export type McpUiToolMetaSchemaInferredType = z.infer<
@@ -241,6 +261,18 @@ expectType<spec.McpUiHostCss>({} as McpUiHostCssSchemaInferredType);
 expectType<McpUiHostCssSchemaInferredType>({} as spec.McpUiHostCss);
 expectType<spec.McpUiHostStyles>({} as McpUiHostStylesSchemaInferredType);
 expectType<McpUiHostStylesSchemaInferredType>({} as spec.McpUiHostStyles);
+expectType<spec.McpUiSetViewStateRequest>(
+  {} as McpUiSetViewStateRequestSchemaInferredType,
+);
+expectType<McpUiSetViewStateRequestSchemaInferredType>(
+  {} as spec.McpUiSetViewStateRequest,
+);
+expectType<spec.McpUiSetViewStateResult>(
+  {} as McpUiSetViewStateResultSchemaInferredType,
+);
+expectType<McpUiSetViewStateResultSchemaInferredType>(
+  {} as spec.McpUiSetViewStateResult,
+);
 expectType<spec.McpUiResourceTeardownRequest>(
   {} as McpUiResourceTeardownRequestSchemaInferredType,
 );
@@ -302,6 +334,20 @@ expectType<spec.McpUiToolVisibility>(
 );
 expectType<McpUiToolVisibilitySchemaInferredType>(
   {} as spec.McpUiToolVisibility,
+);
+expectType<spec.McpUiEntrypoint>({} as McpUiEntrypointSchemaInferredType);
+expectType<McpUiEntrypointSchemaInferredType>({} as spec.McpUiEntrypoint);
+expectType<spec.McpUiGlobalEntrypoint>(
+  {} as McpUiGlobalEntrypointSchemaInferredType,
+);
+expectType<McpUiGlobalEntrypointSchemaInferredType>(
+  {} as spec.McpUiGlobalEntrypoint,
+);
+expectType<spec.McpUiThreadEntrypoint>(
+  {} as McpUiThreadEntrypointSchemaInferredType,
+);
+expectType<McpUiThreadEntrypointSchemaInferredType>(
+  {} as spec.McpUiThreadEntrypoint,
 );
 expectType<spec.McpUiToolMeta>({} as McpUiToolMetaSchemaInferredType);
 expectType<McpUiToolMetaSchemaInferredType>({} as spec.McpUiToolMeta);
