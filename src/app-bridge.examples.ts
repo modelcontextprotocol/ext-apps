@@ -16,6 +16,7 @@ import {
   AppBridge,
   PostMessageTransport,
   getPreferredDisplayMode,
+  getToolEntrypoints,
   getViewDisplayModes,
 } from "./app-bridge.js";
 import type { McpUiDisplayMode, McpUiResourceMeta } from "./types.js";
@@ -62,6 +63,27 @@ function getPreferredDisplayMode_initialContext(
     { hostContext: { displayMode, availableDisplayModes } },
   );
   //#endregion getPreferredDisplayMode_initialContext
+}
+
+/**
+ * Example: Listing the tools that the user can open directly.
+ */
+async function getToolEntrypoints_listGlobal(client: Client) {
+  //#region getToolEntrypoints_listGlobal
+  const { tools } = await client.listTools();
+
+  // Offer these in the host's own UI, e.g. in a list of apps
+  const launchable = tools.filter((tool) =>
+    getToolEntrypoints(tool).some((entrypoint) => entrypoint.type === "global"),
+  );
+
+  // When the user picks one, open it with no arguments
+  // and render its view as for any other tool call
+  const result = await client.callTool({
+    name: launchable[0].name,
+    arguments: {},
+  });
+  //#endregion getToolEntrypoints_listGlobal
 }
 
 /**

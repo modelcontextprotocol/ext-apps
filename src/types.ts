@@ -114,6 +114,9 @@ export {
   type McpUiRequestDisplayModeRequest,
   type McpUiRequestDisplayModeResult,
   type McpUiToolVisibility,
+  type McpUiEntrypoint,
+  type McpUiGlobalEntrypoint,
+  type McpUiThreadEntrypoint,
   type McpUiToolMeta,
   type McpUiClientCapabilities,
 } from "./spec.types.js";
@@ -155,6 +158,9 @@ export {
   McpUiRequestDisplayModeRequestSchema,
   McpUiRequestDisplayModeResultSchema,
   McpUiToolVisibilitySchema,
+  McpUiEntrypointSchema,
+  McpUiGlobalEntrypointSchema,
+  McpUiThreadEntrypointSchema,
   McpUiToolMetaSchema,
 } from "./generated/schema.js";
 
