@@ -7,7 +7,12 @@ import {
   mock,
   spyOn,
 } from "bun:test";
-import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import {
+  Client,
+  InMemoryTransport,
+  ProtocolError,
+  ProtocolErrorCode,
+} from "@modelcontextprotocol/client";
 import { Server, type ServerCapabilities } from "@modelcontextprotocol/server";
 import { z } from "zod/v4";
 
@@ -16,10 +21,13 @@ import { LATEST_PROTOCOL_VERSION } from "./types.js";
 import {
   AppBridge,
   buildAllowAttribute,
+  getPreferredDisplayMode,
+  getViewDisplayModes,
   getToolUiResourceUri,
   isToolVisibilityModelOnly,
   isToolVisibilityAppOnly,
   McpUiMessageResultSchema,
+  McpUiInitializeResultSchema,
   McpUiOpenLinkResultSchema,
   type McpUiHostCapabilities,
 } from "./app-bridge.js";
@@ -57,6 +65,7 @@ const testHostCapabilities: McpUiHostCapabilities = {
   openLinks: {},
   serverTools: {},
   logging: {},
+  viewState: { maxBytes: 65536 },
 };
 
 describe("App <-> AppBridge integration", () => {
@@ -72,6 +81,8 @@ describe("App <-> AppBridge integration", () => {
       createMockClient() as Client,
       testHostInfo,
       testHostCapabilities,
+      // A host that advertises the viewState capability hands back the saved state.
+      { hostContext: { viewState: null } },
     );
   });
 
@@ -584,6 +595,449 @@ describe("App <-> AppBridge integration", () => {
           content: [{ type: "text", text: "Test" }],
         }),
       ).rejects.toThrow("Context update failed");
+    });
+
+    it("app.setViewState triggers bridge.onsetviewstate and returns an empty result", async () => {
+      const received: unknown[] = [];
+      bridge.onsetviewstate = async (params) => {
+        received.push(params);
+        return {};
+      };
+
+      await app.connect(appTransport);
+      expect(await app.setViewState({ tab: "details" })).toEqual({});
+      expect(await app.setViewState(null)).toEqual({});
+
+      expect(received).toEqual([
+        { state: { tab: "details" } },
+        { state: null },
+      ]);
+      expect(app.getHostContext()?.viewState).toBeNull();
+    });
+
+    it("app.setViewState rejects with -32603 when the handler throws a plain error", async () => {
+      bridge.onsetviewstate = async () => {
+        throw new Error("Storage unavailable");
+      };
+
+      await app.connect(appTransport);
+      await expect(app.setViewState({ tab: "details" })).rejects.toMatchObject({
+        code: -32603,
+        message: "Storage unavailable",
+      });
+      expect(app.getHostContext()?.viewState).toBeNull();
+    });
+
+    it("app.setViewState rejects with -32602 when the handler throws it as a ProtocolError", async () => {
+      bridge.onsetviewstate = async () => {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
+          "View state too large",
+        );
+      };
+
+      await app.connect(appTransport);
+      await expect(app.setViewState({ tab: "details" })).rejects.toMatchObject({
+        code: -32602,
+        message: "View state too large",
+      });
+      expect(app.getHostContext()?.viewState).toBeNull();
+    });
+
+    it("a state that is neither an object nor null gets -32602 before the handler runs", async () => {
+      let called = false;
+      bridge.onsetviewstate = async () => {
+        called = true;
+        return {};
+      };
+
+      await app.connect(appTransport);
+      await expect(app.setViewState("details" as never)).rejects.toMatchObject({
+        code: -32602,
+      });
+      expect(called).toBe(false);
+      expect(app.getHostContext()?.viewState).toBeNull();
+    });
+
+    it("handles one save at a time, and only the newest of those that arrive meanwhile", async () => {
+      const log: string[] = [];
+      let releaseFirst!: () => void;
+      const firstHeld = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      bridge.onsetviewstate = async ({ state }) => {
+        log.push(`start ${state?.n}`);
+        if (state?.n === 1) await firstHeld;
+        log.push(`end ${state?.n}`);
+        return {};
+      };
+
+      await app.connect(appTransport);
+      const saves = [1, 2, 3].map((n) => app.setViewState({ n }));
+      await flush();
+      // The later saves wait for the first, however slow the host's store is
+      expect(log).toEqual(["start 1"]);
+      releaseFirst();
+      await Promise.all(saves);
+      // The second was superseded before the store was free
+      expect(log).toEqual(["start 1", "end 1", "start 3", "end 3"]);
+      expect(app.getHostContext()?.viewState).toEqual({ n: 3 });
+
+      // The next save is not held up by what came before
+      await app.setViewState({ n: 4 });
+      expect(log.slice(-2)).toEqual(["start 4", "end 4"]);
+    });
+
+    it("answers coalesced saves with the outcome of the one write", async () => {
+      let releaseFirst!: () => void;
+      const firstHeld = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      bridge.onsetviewstate = async ({ state }) => {
+        if (state?.n === 1) await firstHeld;
+        if (state?.n === 3) throw new Error("Storage unavailable");
+        return {};
+      };
+
+      await app.connect(appTransport);
+      const outcomes = Promise.allSettled(
+        [1, 2, 3].map((n) => app.setViewState({ n })),
+      );
+      await flush();
+      releaseFirst();
+
+      const [first, second, third] = await outcomes;
+      expect(first).toEqual({ status: "fulfilled", value: {} });
+      expect(second).toMatchObject({
+        status: "rejected",
+        reason: { message: "Storage unavailable" },
+      });
+      expect(third).toMatchObject({
+        status: "rejected",
+        reason: { message: "Storage unavailable" },
+      });
+      // What the host holds is the first state
+      expect(app.getHostContext()?.viewState).toEqual({ n: 1 });
+    });
+
+    it("a refused save does not hold up the next one", async () => {
+      bridge.onsetviewstate = async ({ state }) => {
+        if (state?.n === 1) throw new Error("Storage unavailable");
+        return {};
+      };
+
+      await app.connect(appTransport);
+      const first = app.setViewState({ n: 1 });
+      const second = app.setViewState({ n: 2 });
+      await expect(first).rejects.toThrow("Storage unavailable");
+      expect(await second).toEqual({});
+      expect(app.getHostContext()?.viewState).toEqual({ n: 2 });
+    });
+
+    it("hands the last saved state back when the view initializes again", async () => {
+      bridge.onsetviewstate = async ({ state }) => {
+        if (state?.refuse) throw new Error("Storage unavailable");
+        return {};
+      };
+      const initializeAgain = () =>
+        app.request(
+          {
+            method: "ui/initialize",
+            params: {
+              appCapabilities: {},
+              appInfo: testAppInfo,
+              protocolVersion: LATEST_PROTOCOL_VERSION,
+            },
+          },
+          McpUiInitializeResultSchema,
+        );
+
+      await app.connect(appTransport);
+      await app.setViewState({ tab: "details" });
+      await expect(app.setViewState({ refuse: true })).rejects.toThrow();
+
+      // As when the view's document is reloaded inside the same iframe
+      expect((await initializeAgain()).hostContext.viewState).toEqual({
+        tab: "details",
+      });
+    });
+
+    describe("rules that the bridge enforces", () => {
+      const initialize = (view: App) =>
+        view.request(
+          {
+            method: "ui/initialize",
+            params: {
+              appCapabilities: {},
+              appInfo: testAppInfo,
+              protocolVersion: LATEST_PROTOCOL_VERSION,
+            },
+          },
+          McpUiInitializeResultSchema,
+        );
+      /** Sends the request as a view that skips the SDK's own checks would. */
+      const rawSave = (state: Record<string, unknown>) =>
+        app.request(
+          { method: "ui/set-view-state", params: { state } },
+          z.object({}),
+        );
+      let stored: unknown[];
+      async function connectWith(
+        viewState: McpUiHostCapabilities["viewState"],
+        hostContext: ReturnType<App["getHostContext"]>,
+        beforeConnect?: (host: AppBridge) => void,
+      ) {
+        const [viewSide, hostSide] = InMemoryTransport.createLinkedPair();
+        const host = new AppBridge(
+          createMockClient() as Client,
+          testHostInfo,
+          { viewState },
+          { hostContext },
+        );
+        stored = [];
+        host.onsetviewstate = async ({ state }) => (stored.push(state), {});
+        await host.connect(hostSide);
+        beforeConnect?.(host);
+        await app.connect(viewSide);
+        return host;
+      }
+
+      it("withholds the capability and refuses saves when it has no state to hand back", async () => {
+        await connectWith({ maxBytes: 100 }, {});
+
+        expect(app.getHostCapabilities()?.viewState).toBeUndefined();
+        await expect(rawSave({ n: 1 })).rejects.toMatchObject({ code: -32601 });
+        expect(stored).toEqual([]);
+      });
+
+      it("withholds the state without the capability", async () => {
+        await connectWith(undefined, { viewState: { n: 1 } });
+
+        expect(app.getHostContext()).not.toHaveProperty("viewState");
+      });
+
+      it("takes the state from setHostContext before the view initializes", async () => {
+        await connectWith({ maxBytes: 100 }, {}, (host) =>
+          host.setHostContext({ viewState: { n: 1 } }),
+        );
+
+        expect(app.getHostContext()?.viewState).toEqual({ n: 1 });
+        expect(app.getHostCapabilities()?.viewState).toEqual({ maxBytes: 100 });
+      });
+
+      it("hands back read-only state, and neither side saves", async () => {
+        await connectWith(
+          { maxBytes: 100, readOnly: true },
+          { viewState: { n: 1 } },
+        );
+
+        expect(app.getHostContext()?.viewState).toEqual({ n: 1 });
+        await expect(app.setViewState({ n: 2 })).rejects.toThrow(/read-only/);
+        await expect(rawSave({ n: 2 })).rejects.toMatchObject({ code: -32602 });
+        expect(stored).toEqual([]);
+      });
+
+      it("refuses an oversize save without affecting those queued with it", async () => {
+        await connectWith({ maxBytes: 20 }, { viewState: null });
+
+        const results = await Promise.allSettled([
+          app.setViewState({ n: 1 }),
+          app.setViewState({ n: 2 }),
+          app.setViewState({ text: "é".repeat(5) }), // 16 characters, 21 bytes
+        ]);
+
+        expect(results.map((r) => r.status)).toEqual([
+          "fulfilled",
+          "fulfilled",
+          "rejected",
+        ]);
+        expect(stored.at(-1)).toEqual({ n: 2 });
+      });
+
+      it("measures a state as RFC 8785 serializes it", async () => {
+        // {"n":1e-7,"s":"\n<é"} is 22 bytes. Other serializers would write
+        // 1e-07, \u000a or \u003c, and count more.
+        await connectWith({ maxBytes: 22 }, { viewState: null });
+
+        await expect(app.setViewState({ n: 1e-7, s: "\n<é" })).resolves.toEqual(
+          {},
+        );
+        await expect(
+          app.setViewState({ n: 1e-7, s: "\n<éa" }),
+        ).rejects.toMatchObject({ code: -32602 });
+        expect(stored).toEqual([{ n: 1e-7, s: "\n<é" }]);
+      });
+
+      it("stores the JSON form that it measured, and refuses what JSON cannot hold", async () => {
+        await connectWith({ maxBytes: 20 }, { viewState: null });
+
+        // Over postMessage a state can hold what JSON cannot. An ArrayBuffer
+        // serializes as {}, so its bytes must not get past the size check.
+        await expect(rawSave({ big: new ArrayBuffer(1000) })).resolves.toEqual(
+          {},
+        );
+        expect(stored).toHaveLength(1);
+        expect(JSON.stringify(stored[0])).toBe('{"big":{}}');
+        expect((stored[0] as { big: unknown }).big instanceof ArrayBuffer).toBe(
+          false,
+        );
+        const handedBack = (await initialize(app)).hostContext.viewState;
+        expect(handedBack?.big instanceof ArrayBuffer).toBe(false);
+
+        await expect(rawSave({ n: 1n })).rejects.toMatchObject({
+          code: -32602,
+        });
+        expect(stored).toHaveLength(1);
+      });
+
+      it("stops serializing a state once it cannot fit", async () => {
+        await connectWith({ maxBytes: 100 }, { viewState: null });
+
+        // Over postMessage one value can be held many times, and an array can
+        // be mostly holes: the JSON is then far larger than the message was.
+        let readPastTheLimit = false;
+        const rest = {
+          get more() {
+            readPastTheLimit = true;
+            return 1;
+          },
+        };
+        await expect(
+          rawSave({ filler: "x".repeat(200), rest }),
+        ).rejects.toMatchObject({ code: -32602 });
+        expect(readPastTheLimit).toBe(false);
+
+        const shared = { text: "x".repeat(50) };
+        await expect(
+          rawSave({ copies: Array.from({ length: 1000 }, () => shared) }),
+        ).rejects.toMatchObject({ code: -32602 });
+        await expect(rawSave({ holes: new Array(1000) })).rejects.toMatchObject(
+          { code: -32602 },
+        );
+        // A String object is written as its text. Each copy below would be
+        // counted as one byte if it were taken for an ordinary object, and
+        // the lot would then be serialized in full.
+        let readPastBoxed = false;
+        const boxed = new String("x".repeat(50));
+        await expect(
+          rawSave({
+            copies: [boxed, boxed, boxed],
+            rest: {
+              get more() {
+                readPastBoxed = true;
+                return 1;
+              },
+            },
+          }),
+        ).rejects.toMatchObject({ code: -32602 });
+        expect(readPastBoxed).toBe(false);
+        const blanks = Object.fromEntries(
+          Array.from({ length: 1000 }, (_, i) => [`k${i}`, undefined]),
+        );
+        await expect(rawSave(blanks)).rejects.toMatchObject({ code: -32602 });
+        expect(stored).toHaveLength(0);
+
+        // What JSON leaves out does not count against a state that fits
+        await expect(
+          rawSave({ kept: [1, undefined], dropped: undefined }),
+        ).resolves.toEqual({});
+        expect(JSON.stringify(stored)).toBe('[{"kept":[1,null]}]');
+      });
+
+      it("reports an error whose code is not JSON-RPC's as -32603, without its message", async () => {
+        const host = await connectWith({ maxBytes: 100 }, { viewState: null });
+        host.onsetviewstate = async () => {
+          throw new DOMException("key-123 is full", "QuotaExceededError");
+        };
+
+        await expect(app.setViewState({ n: 1 })).rejects.toMatchObject({
+          code: -32603,
+          message: "Storage unavailable",
+        });
+      });
+
+      it("answers a ui/initialize that arrives during a save with that save's state", async () => {
+        const host = await connectWith({ maxBytes: 100 }, { viewState: null });
+        let finishWrite!: () => void;
+        host.onsetviewstate = () =>
+          new Promise((resolve) => (finishWrite = () => resolve({})));
+
+        const save = app.setViewState({ n: 2 });
+        const again = initialize(app);
+        await flush();
+        finishWrite();
+
+        expect((await again).hostContext.viewState).toEqual({ n: 2 });
+        await save;
+      });
+
+      it("sendHostContextChange leaves viewState out", async () => {
+        const host = await connectWith({ maxBytes: 100 }, { viewState: null });
+
+        await host.sendHostContextChange({
+          theme: "dark",
+          viewState: { n: 9 },
+        });
+        await flush();
+
+        expect(app.getHostContext()).toEqual({
+          theme: "dark",
+          viewState: null,
+        });
+      });
+    });
+
+    it("setHostContext never sends viewState, and does not lose it", async () => {
+      bridge.onsetviewstate = async () => ({});
+      const heard: unknown[] = [];
+      app.addEventListener("hostcontextchanged", (changed) => {
+        heard.push(changed);
+      });
+
+      await app.connect(appTransport);
+      await app.setViewState({ tab: "details" });
+      bridge.setHostContext({ theme: "dark" });
+      bridge.setHostContext({ theme: "dark", viewState: { tab: "other" } });
+      await flush();
+
+      expect(heard).toEqual([{ theme: "dark" }]);
+      expect(app.getHostContext()?.viewState).toEqual({ tab: "details" });
+      const again = await app.request(
+        {
+          method: "ui/initialize",
+          params: {
+            appCapabilities: {},
+            appInfo: testAppInfo,
+            protocolVersion: LATEST_PROTOCOL_VERSION,
+          },
+        },
+        McpUiInitializeResultSchema,
+      );
+      expect(again.hostContext.viewState).toEqual({ tab: "details" });
+    });
+
+    it("setHostContext does not send viewState on a bridge that was given none", async () => {
+      const [viewSide, hostSide] = InMemoryTransport.createLinkedPair();
+      const plainBridge = new AppBridge(
+        createMockClient() as Client,
+        testHostInfo,
+        { openLinks: {} },
+        { hostContext: { theme: "light" } },
+      );
+      const heard: unknown[] = [];
+      app.addEventListener("hostcontextchanged", (changed) => {
+        heard.push(changed);
+      });
+      await plainBridge.connect(hostSide);
+      await app.connect(viewSide);
+
+      plainBridge.setHostContext({ theme: "dark", viewState: { tab: "x" } });
+      await flush();
+
+      expect(heard).toEqual([{ theme: "dark" }]);
+      expect(app.getHostContext()?.viewState).toBeUndefined();
+      await viewSide.close();
+      await hostSide.close();
     });
 
     it("app.requestTeardown allows host to initiate teardown flow", async () => {
@@ -3147,6 +3601,87 @@ describe("isToolVisibilityAppOnly", () => {
       bridge2.oncreatesamplingmessage = undefined;
       expect(bridge2.oncreatesamplingmessage).toBeUndefined();
     });
+  });
+});
+
+describe("getViewDisplayModes", () => {
+  it("returns undefined when neither the resource nor the app declares modes", () => {
+    expect(getViewDisplayModes(undefined)).toBeUndefined();
+    expect(getViewDisplayModes({}, {})).toBeUndefined();
+  });
+
+  it("prefers the resource's list over the app's, even an empty one", () => {
+    const app = { availableDisplayModes: ["inline" as const] };
+    expect(
+      getViewDisplayModes({ availableDisplayModes: ["fullscreen"] }, app),
+    ).toEqual(["fullscreen"]);
+    expect(getViewDisplayModes({ availableDisplayModes: [] }, app)).toEqual([]);
+  });
+
+  it("falls back to the app's list when the resource has no list", () => {
+    const app = { availableDisplayModes: ["pip" as const] };
+    expect(getViewDisplayModes({ prefersBorder: true }, app)).toEqual(["pip"]);
+    expect(
+      getViewDisplayModes({ availableDisplayModes: "inline" as never }, app),
+    ).toEqual(["pip"]);
+  });
+
+  it("leaves out values that it does not know", () => {
+    expect(
+      getViewDisplayModes({
+        availableDisplayModes: ["split", "inline", 1, null] as never,
+      }),
+    ).toEqual(["inline"]);
+  });
+});
+
+describe("getPreferredDisplayMode", () => {
+  const host = ["inline", "fullscreen"] as const;
+
+  it("returns a preference that the host offers and the resource lists", () => {
+    expect(
+      getPreferredDisplayMode(
+        {
+          availableDisplayModes: ["inline", "fullscreen"],
+          preferredDisplayMode: "fullscreen",
+        },
+        host,
+      ),
+    ).toBe("fullscreen");
+  });
+
+  it("returns the preference of a resource that lists no modes", () => {
+    expect(
+      getPreferredDisplayMode({ preferredDisplayMode: "fullscreen" }, host),
+    ).toBe("fullscreen");
+  });
+
+  it("does not infer a preference from the list", () => {
+    expect(getPreferredDisplayMode(undefined, host)).toBeUndefined();
+    expect(
+      getPreferredDisplayMode({ availableDisplayModes: ["fullscreen"] }, host),
+    ).toBeUndefined();
+  });
+
+  it("ignores a preference that the resource's list lacks", () => {
+    expect(
+      getPreferredDisplayMode(
+        {
+          availableDisplayModes: ["inline"],
+          preferredDisplayMode: "fullscreen",
+        },
+        host,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("ignores a preference that the host does not offer or know", () => {
+    expect(
+      getPreferredDisplayMode({ preferredDisplayMode: "pip" }, host),
+    ).toBeUndefined();
+    expect(
+      getPreferredDisplayMode({ preferredDisplayMode: "split" as never }, host),
+    ).toBeUndefined();
   });
 });
 

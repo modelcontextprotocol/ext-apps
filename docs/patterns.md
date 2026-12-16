@@ -37,6 +37,53 @@ registerAppTool(
 > [!NOTE]
 > For full examples that implement this pattern, see: [`examples/system-monitor-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/system-monitor-server) and [`examples/pdf-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/pdf-server).
 
+## Letting users open an App directly
+
+> [!NOTE]
+> `entrypoints` is part of the [draft specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/draft/apps.mdx). Hosts that don't support it ignore it, and the tool keeps working as an ordinary tool.
+
+By default a View only appears when the agent calls its tool. Add an entry to {@link types!McpUiToolMeta.entrypoints `Tool._meta.ui.entrypoints`} to tell the host that the user can open the View directly, so that the host can offer it in its own UI. A `"global"` entry says that the View is a useful starting point by itself (in a list of apps, for instance). When the user picks it, the host calls the tool with `{}` as arguments, or asks the agent to, and renders the View as for any other tool call.
+
+<!-- prettier-ignore -->
+```ts source="../src/server/index.examples.ts#registerAppTool_globalEntrypoint"
+registerAppTool(
+  server,
+  "show-cart",
+  {
+    title: "Shopping Cart",
+    description: "Display the user's shopping cart",
+    // Opened with `{}`: no required arguments, and nothing changes
+    annotations: { readOnlyHint: true },
+    _meta: {
+      ui: {
+        resourceUri: "ui://shop/cart.html",
+        entrypoints: [{ type: "global" }],
+      },
+    },
+  },
+  async () => {
+    const cart = await getCart();
+    return { content: [{ type: "text", text: JSON.stringify(cart) }] };
+  },
+);
+```
+
+Such a tool has to work with no arguments: give it no required inputs, return a result that the View can render from, and don't change anything when called with `{}` (opening a View is not a request to act). The tool's `title` (or `name`) and `icons` are what the host shows, so choose them for people as well as for the model. The tool remains an ordinary tool that the agent can call too, unless you hide it with `visibility: ["app"]`, which does not prevent the user from opening it. Its result may reach the model.
+
+There are two types of entry, and a tool can declare several:
+
+| Entry                | The user opens the View...                    | The host calls the tool with |
+| -------------------- | --------------------------------------------- | ---------------------------- |
+| `{ type: "global" }` | as a starting point, e.g. from a list of apps | `{}`                         |
+| `{ type: "thread" }` | inside a conversation, to which it belongs    | `{}`                         |
+
+Use `"thread"` for a View that makes sense beside a conversation that already exists: its `ui/message` and `ui/update-model-context` requests reach that conversation, and each conversation gets its own View.
+
+Hosts can read the field with {@link app-bridge!getToolEntrypoints `getToolEntrypoints`}, which skips malformed entries.
+
+> [!NOTE]
+> For full examples that implement this pattern, see: [`examples/system-monitor-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/system-monitor-server) (`"global"`), [`examples/budget-allocator-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/budget-allocator-server) (`"thread"`) and [`examples/basic-host/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) (host).
+
 ## Polling for live data
 
 For real-time dashboards or monitoring views, use an app-only tool (with `visibility: ["app"]`) that the App polls at regular intervals.
@@ -447,6 +494,31 @@ In fullscreen mode, remove the container's border radius so content extends to t
 }
 ```
 
+Declare the modes that your View supports on its UI resource, where the host reads them before it renders the View. If the View is mainly useful on a large surface, also declare `fullscreen` as its preferred mode:
+
+<!-- prettier-ignore -->
+```ts source="../src/server/index.examples.ts#registerAppResource_withDisplayModes"
+registerAppResource(server, "Map", "ui://map/view.html", {}, async () => ({
+  contents: [
+    {
+      uri: "ui://map/view.html",
+      mimeType: RESOURCE_MIME_TYPE,
+      text: mapHtml,
+      _meta: {
+        ui: {
+          availableDisplayModes: ["inline", "fullscreen"],
+          preferredDisplayMode: "fullscreen", // A hint: hosts may ignore it
+        },
+      },
+    },
+  ],
+}));
+```
+
+Put these fields in the same `_meta.ui` as the resource's `csp` and `permissions`: that of the content item replaces that of the listing as a whole.
+
+The preference is a hint that the host may ignore, so read the actual mode from `app.getHostContext()?.displayMode` after `connect()`, and keep the `onhostcontextchanged` handler above. The `availableDisplayModes` app capability (`new App(appInfo, { availableDisplayModes })`) is deprecated, but keep passing the same list there for hosts that do not read the resource's yet.
+
 > [!NOTE]
 > For full examples that implement this pattern, see: [`examples/shadertoy-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/shadertoy-server), [`examples/pdf-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/pdf-server), and [`examples/map-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/map-server).
 
@@ -502,7 +574,75 @@ await app.sendMessage({
 
 ## Persisting view state
 
-For recoverable view state (e.g., current page in a PDF viewer, camera position in a map), use [`localStorage`](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) with a stable identifier provided by the server.
+A View loses what it holds in memory whenever its iframe is destroyed: on a page reload, when the conversation is reopened, or when the host unmounts it. The host re-sends the tool input and result, but not what the user did afterwards.
+
+For recoverable view state (e.g., current page in a PDF viewer, camera position in a map), ask the host to keep it with {@link app!App.setViewState `setViewState`}. The host stores it for this View instance (the View it renders for one tool call) and hands it back as `viewState` in {@link app!App.getHostContext `getHostContext()`} the next time it renders that View:
+
+<!-- prettier-ignore -->
+```ts source="./patterns.tsx#persistViewState"
+await app.connect();
+
+// Restore: the host hands back what this view last saved, or null
+const saved = app.getHostContext()?.viewState;
+if (saved?.version === 1 && typeof saved.currentPage === "number") {
+  showPage(saved.currentPage);
+}
+
+// Save as the user changes things, debounced. Each save replaces the last.
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function saveState(state: { currentPage: number }) {
+  const viewState = app.getHostCapabilities()?.viewState;
+  if (!viewState || viewState.readOnly) return; // see the fallback below
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    app.setViewState({ version: 1, ...state }).catch((err) => {
+      console.error("Failed to save view state:", err);
+    });
+  }, 500);
+}
+
+// e.g., saveState({ currentPage: 5 });
+```
+
+- Each save replaces the saved state as a whole, and `null` clears it.
+- Save as changes happen, debounced: a View can be destroyed without warning.
+- Version the state. An older build of your View may have written it.
+- In a shared conversation, the host may hand the state to the recipient's View as `readOnly`: restore it, but don't save. Keep secrets out of it.
+- The host shows the state neither to the model nor to your server. To tell the model what the user is looking at, use {@link app!App.updateModelContext `updateModelContext`} as well.
+
+**React**: {@link @modelcontextprotocol/ext-apps/react!useViewState `useViewState`} does the restore and the debounced save. Use one such hook per View, with all the state to save in one object, because each save replaces the last. On a host that cannot save view state it behaves like plain `useState`:
+
+<!-- prettier-ignore -->
+```tsx source="./patterns.tsx#persistViewStateReact"
+type ViewerState = { version: 1; currentPage: number };
+const INITIAL_STATE: ViewerState = { version: 1, currentPage: 1 };
+
+function PdfViewer() {
+  const { app } = useApp({
+    appInfo: { name: "PDF Viewer", version: "1.0.0" },
+    capabilities: {},
+  });
+
+  // Like useState, but restored from the host and saved back (debounced)
+  const [saved, setState] = useViewState<ViewerState>(app, INITIAL_STATE);
+  // The saved state may come from an older version of this View
+  const state = saved.version === 1 ? saved : INITIAL_STATE;
+
+  return (
+    <button
+      onClick={() =>
+        setState({ ...state, currentPage: state.currentPage + 1 })
+      }
+    >
+      Page {state.currentPage}
+    </button>
+  );
+}
+```
+
+### Fallback: `localStorage` with a server-provided key
+
+Not every host can save view state: check `app.getHostCapabilities()?.viewState`. Where it is missing, fall back to [`localStorage`](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) with a stable identifier provided by the server.
 
 **Server-side**: Tool handler generates a unique `viewUUID` and returns it in `CallToolResult._meta.viewUUID`:
 
@@ -564,10 +704,20 @@ app.ontoolresult = (result) => {
 // e.g., saveState({ currentPage: 5 });
 ```
 
+Compared with `setViewState`, this fallback asks more of you and promises less:
+
+|                | `setViewState`                                                    | `viewUUID` + `localStorage`                                                                                       |
+| -------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Storage key    | Derived by the host                                               | Your server makes a `viewUUID` and returns it in every tool result                                                |
+| Available      | Right after `connect()`                                           | Only once the tool result arrives                                                                                 |
+| Where it lives | With the host, which may let it follow the user to another device | In one browser, under the sandbox origin that the host assigned, if that origin allows storage and stays the same |
+| Cleanup        | Deleted with the conversation                                     | Never                                                                                                             |
+| Needs          | A host that advertises `viewState`                                | Nothing from the host                                                                                             |
+
 For state that represents user effort (e.g., saved bookmarks, annotations, custom configurations), consider persisting it server-side using [app-only tools](#tools-that-are-private-to-apps) instead. Pass the `viewUUID` to the app-only tool to scope the saved data to that view instance.
 
 > [!NOTE]
-> For full examples using `localStorage`, see: [`examples/pdf-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/pdf-server) (persists current page) and [`examples/map-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/map-server) (persists camera position).
+> For full examples that use `setViewState` with the `localStorage` fallback, see: [`examples/pdf-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/pdf-server) (persists current page) and [`examples/map-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/map-server) (persists camera position). For `useViewState`, see [`examples/basic-server-react/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-server-react).
 
 ## Pausing computation-heavy views when offscreen
 

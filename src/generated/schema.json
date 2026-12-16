@@ -35,7 +35,7 @@
           "additionalProperties": false
         },
         "availableDisplayModes": {
-          "description": "Display modes the app supports.",
+          "description": "Display modes the app supports. Deprecated: declare `_meta.ui.availableDisplayModes` on the UI resource.",
           "type": "array",
           "items": {
             "anyOf": [
@@ -302,6 +302,30 @@
       },
       "additionalProperties": {}
     },
+    "McpUiEntrypoint": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Kind of entrypoint. The specification defines `\"global\"`\nand `\"thread\"`. Hosts ignore the types that they do not support."
+        }
+      },
+      "required": ["type"],
+      "additionalProperties": {}
+    },
+    "McpUiGlobalEntrypoint": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "global"
+        }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    },
     "McpUiHostCapabilities": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -475,6 +499,22 @@
               "additionalProperties": false
             }
           },
+          "additionalProperties": false
+        },
+        "viewState": {
+          "description": "Host supports saving View state via ui/set-view-state.",
+          "type": "object",
+          "properties": {
+            "maxBytes": {
+              "type": "number",
+              "description": "Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens, serialized as RFC 8785 Section 3.2.2 specifies (as `JSON.stringify` does)."
+            },
+            "readOnly": {
+              "description": "The View gets the saved state but cannot change it, for example in a shared conversation.",
+              "type": "boolean"
+            }
+          },
+          "required": ["maxBytes"],
           "additionalProperties": false
         },
         "message": {
@@ -1290,6 +1330,23 @@
               },
               "required": ["top", "right", "bottom", "left"],
               "additionalProperties": false
+            },
+            "viewState": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "description": "State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result."
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result."
             }
           },
           "additionalProperties": {},
@@ -2073,6 +2130,23 @@
           },
           "required": ["top", "right", "bottom", "left"],
           "additionalProperties": false
+        },
+        "viewState": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "description": "State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result."
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result."
         }
       },
       "additionalProperties": {},
@@ -2627,7 +2701,7 @@
                   "additionalProperties": false
                 },
                 "availableDisplayModes": {
-                  "description": "Display modes the app supports.",
+                  "description": "Display modes the app supports. Deprecated: declare `_meta.ui.availableDisplayModes` on the UI resource.",
                   "type": "array",
                   "items": {
                     "anyOf": [
@@ -2892,6 +2966,22 @@
                   "additionalProperties": false
                 }
               },
+              "additionalProperties": false
+            },
+            "viewState": {
+              "description": "Host supports saving View state via ui/set-view-state.",
+              "type": "object",
+              "properties": {
+                "maxBytes": {
+                  "type": "number",
+                  "description": "Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens, serialized as RFC 8785 Section 3.2.2 specifies (as `JSON.stringify` does)."
+                },
+                "readOnly": {
+                  "description": "The View gets the saved state but cannot change it, for example in a shared conversation.",
+                  "type": "boolean"
+                }
+              },
+              "required": ["maxBytes"],
               "additionalProperties": false
             },
             "message": {
@@ -3700,6 +3790,23 @@
               },
               "required": ["top", "right", "bottom", "left"],
               "additionalProperties": false
+            },
+            "viewState": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "description": "State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result."
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result."
             }
           },
           "additionalProperties": {},
@@ -4373,6 +4480,44 @@
         "prefersBorder": {
           "description": "Visual boundary preference - true if view prefers a visible border.\n\nBoolean requesting whether a visible border and background is provided by the host. Specifying an explicit value for this is recommended because hosts' defaults may vary.\n\n- `true`: request visible border + background\n- `false`: request no visible border + background\n- omitted: host decides border",
           "type": "boolean"
+        },
+        "availableDisplayModes": {
+          "description": "Display modes the view supports.\n\nTakes precedence over the deprecated `appCapabilities.availableDisplayModes`.\nTo ignore unknown modes as the specification requires, read it with the SDK's\n`getViewDisplayModes()`: `McpUiResourceMetaSchema` rejects the whole object for one.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "inline"
+              },
+              {
+                "type": "string",
+                "const": "fullscreen"
+              },
+              {
+                "type": "string",
+                "const": "pip"
+              }
+            ],
+            "description": "Display mode for UI presentation."
+          }
+        },
+        "preferredDisplayMode": {
+          "description": "Display mode in which the view prefers to be first shown.\n\nA hint: the host may ignore it. The view reads the mode it is displayed in from `hostContext.displayMode`. Must be listed in `availableDisplayModes`, if that is set.",
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "inline"
+            },
+            {
+              "type": "string",
+              "const": "fullscreen"
+            },
+            {
+              "type": "string",
+              "const": "pip"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -4542,6 +4687,50 @@
       },
       "required": ["method", "params"],
       "additionalProperties": false
+    },
+    "McpUiSetViewStateRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/set-view-state"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "description": "State to save; replaces any saved state, and `null` clears it."
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "State to save; replaces any saved state, and `null` clears it."
+            }
+          },
+          "required": ["state"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["method", "params"],
+      "additionalProperties": false
+    },
+    "McpUiSetViewStateResult": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
     },
     "McpUiSizeChangedNotification": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5337,6 +5526,18 @@
       ],
       "description": "Color theme preference for the host environment."
     },
+    "McpUiThreadEntrypoint": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "thread"
+        }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    },
     "McpUiToolCancelledNotification": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -5437,6 +5638,21 @@
               }
             ],
             "description": "Tool visibility scope - who can access the tool."
+          }
+        },
+        "entrypoints": {
+          "description": "Ways for the user to open this tool's view from the host's own UI.\nOnly has an effect on a tool that declares a UI resource.\nTo ignore malformed entries as the specification requires, read it with the\nSDK's `getToolEntrypoints()`: `McpUiToolMetaSchema` rejects the whole object for one.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Kind of entrypoint. The specification defines `\"global\"`\nand `\"thread\"`. Hosts ignore the types that they do not support."
+              }
+            },
+            "required": ["type"],
+            "additionalProperties": {}
           }
         },
         "csp": {

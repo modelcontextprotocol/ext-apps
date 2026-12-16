@@ -431,6 +431,43 @@ export const McpUiHostStylesSchema = z.object({
 });
 
 /**
+ * @description Request to save the View's state for when it is rendered again (View -> Host).
+ *
+ * Each request replaces the saved state as a whole. The Host picks the storage key and answers
+ * with an empty result once the state is stored. The saved state comes back in
+ * {@link McpUiHostContext `McpUiHostContext.viewState`}; the Host gives it to neither the model
+ * nor the MCP server.
+ *
+ * @see {@link app!App.setViewState `App.setViewState`} for the method that sends this request
+ * @see {@link app-bridge!AppBridge.onsetviewstate `AppBridge.onsetviewstate`} for the host handler
+ */
+export const McpUiSetViewStateRequestSchema = z.object({
+  method: z.literal("ui/set-view-state"),
+  params: z.object({
+    /** @description State to save; replaces any saved state, and `null` clears it. */
+    state: z
+      .record(
+        z.string(),
+        z
+          .unknown()
+          .describe(
+            "State to save; replaces any saved state, and `null` clears it.",
+          ),
+      )
+      .nullable()
+      .describe(
+        "State to save; replaces any saved state, and `null` clears it.",
+      ),
+  }),
+});
+
+/**
+ * @description Result from saving the View's state.
+ * @see {@link McpUiSetViewStateRequest `McpUiSetViewStateRequest`}
+ */
+export const McpUiSetViewStateResultSchema = z.record(z.string(), z.unknown());
+
+/**
  * @description Request for graceful shutdown of the View (Host -> View).
  * @see {@link app-bridge!AppBridge.teardownResource `AppBridge.teardownResource`} for the host method that sends this
  */
@@ -559,6 +596,25 @@ export const McpUiHostCapabilitiesSchema = z.object({
     McpUiSupportedContentBlockModalitiesSchema.optional().describe(
       "Host accepts context updates (ui/update-model-context) to be included in the model's context for future turns.",
     ),
+  /** @description Host supports saving View state via ui/set-view-state. */
+  viewState: z
+    .object({
+      /** @description Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens, serialized as RFC 8785 Section 3.2.2 specifies (as `JSON.stringify` does). */
+      maxBytes: z
+        .number()
+        .describe(
+          "Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens, serialized as RFC 8785 Section 3.2.2 specifies (as `JSON.stringify` does).",
+        ),
+      /** @description The View gets the saved state but cannot change it, for example in a shared conversation. */
+      readOnly: z
+        .boolean()
+        .optional()
+        .describe(
+          "The View gets the saved state but cannot change it, for example in a shared conversation.",
+        ),
+    })
+    .optional()
+    .describe("Host supports saving View state via ui/set-view-state."),
   /** @description Host supports receiving content messages (ui/message) from the view. */
   message: McpUiSupportedContentBlockModalitiesSchema.optional().describe(
     "Host supports receiving content messages (ui/message) from the view.",
@@ -616,11 +672,18 @@ export const McpUiAppCapabilitiesSchema = z.object({
     })
     .optional()
     .describe("App exposes MCP-style tools that the host can call."),
-  /** @description Display modes the app supports. */
+  /**
+   * @description Display modes the app supports. Deprecated: declare `_meta.ui.availableDisplayModes` on the UI resource.
+   * @deprecated Declare {@link McpUiResourceMeta `_meta.ui.availableDisplayModes`} on the UI resource,
+   * which hosts read before they render the view. Until this field is removed, keep sending the same
+   * list here for hosts that do not read the resource's.
+   */
   availableDisplayModes: z
     .array(McpUiDisplayModeSchema)
     .optional()
-    .describe("Display modes the app supports."),
+    .describe(
+      "Display modes the app supports. Deprecated: declare `_meta.ui.availableDisplayModes` on the UI resource.",
+    ),
 });
 
 /**
@@ -686,6 +749,27 @@ export const McpUiResourceMetaSchema = z.object({
     .describe(
       "Visual boundary preference - true if view prefers a visible border.\n\nBoolean requesting whether a visible border and background is provided by the host. Specifying an explicit value for this is recommended because hosts' defaults may vary.\n\n- `true`: request visible border + background\n- `false`: request no visible border + background\n- omitted: host decides border",
     ),
+  /**
+   * @description Display modes the view supports.
+   *
+   * Takes precedence over the deprecated `appCapabilities.availableDisplayModes`.
+   * To ignore unknown modes as the specification requires, read it with the SDK's
+   * `getViewDisplayModes()`: `McpUiResourceMetaSchema` rejects the whole object for one.
+   */
+  availableDisplayModes: z
+    .array(McpUiDisplayModeSchema)
+    .optional()
+    .describe(
+      "Display modes the view supports.\n\nTakes precedence over the deprecated `appCapabilities.availableDisplayModes`.\nTo ignore unknown modes as the specification requires, read it with the SDK's\n`getViewDisplayModes()`: `McpUiResourceMetaSchema` rejects the whole object for one.",
+    ),
+  /**
+   * @description Display mode in which the view prefers to be first shown.
+   *
+   * A hint: the host may ignore it. The view reads the mode it is displayed in from `hostContext.displayMode`. Must be listed in `availableDisplayModes`, if that is set.
+   */
+  preferredDisplayMode: McpUiDisplayModeSchema.optional().describe(
+    "Display mode in which the view prefers to be first shown.\n\nA hint: the host may ignore it. The view reads the mode it is displayed in from `hostContext.displayMode`. Must be listed in `availableDisplayModes`, if that is set.",
+  ),
 });
 
 /**
@@ -723,6 +807,39 @@ export const McpUiToolVisibilitySchema = z
   .describe("Tool visibility scope - who can access the tool.");
 
 /**
+ * @description One way for the user to open a tool's view from the host's own UI.
+ */
+export const McpUiEntrypointSchema = z
+  .object({
+    /**
+     * @description Kind of entrypoint. The specification defines `"global"`
+     * and `"thread"`. Hosts ignore the types that they do not support.
+     */
+    type: z
+      .string()
+      .describe(
+        'Kind of entrypoint. The specification defines `"global"`\nand `"thread"`. Hosts ignore the types that they do not support.',
+      ),
+  })
+  .passthrough();
+
+/**
+ * @description The user can open the view as a starting point, e.g. from a list of apps.
+ * The host calls the tool with `{}`.
+ */
+export const McpUiGlobalEntrypointSchema = z.object({
+  type: z.literal("global"),
+});
+
+/**
+ * @description The user can open the view inside a conversation, to which it then belongs.
+ * The host calls the tool with `{}`.
+ */
+export const McpUiThreadEntrypointSchema = z.object({
+  type: z.literal("thread"),
+});
+
+/**
  * @description UI-related metadata for tools.
  */
 export const McpUiToolMetaSchema = z.object({
@@ -745,6 +862,18 @@ export const McpUiToolMetaSchema = z.object({
     .optional()
     .describe(
       'Who can access this tool. Default: ["model", "app"]\n- "model": Tool visible to and callable by the agent\n- "app": Tool callable by the app from this server only',
+    ),
+  /**
+   * @description Ways for the user to open this tool's view from the host's own UI.
+   * Only has an effect on a tool that declares a UI resource.
+   * To ignore malformed entries as the specification requires, read it with the
+   * SDK's `getToolEntrypoints()`: `McpUiToolMetaSchema` rejects the whole object for one.
+   */
+  entrypoints: z
+    .array(McpUiEntrypointSchema)
+    .optional()
+    .describe(
+      "Ways for the user to open this tool's view from the host's own UI.\nOnly has an effect on a tool that declares a UI resource.\nTo ignore malformed entries as the specification requires, read it with the\nSDK's `getToolEntrypoints()`: `McpUiToolMetaSchema` rejects the whole object for one.",
     ),
   /**
    * `csp` belongs on the UI **resource** (see {@link McpUiResourceMeta}),
@@ -998,6 +1127,21 @@ export const McpUiHostContextSchema = z
       })
       .optional()
       .describe("Mobile safe area boundaries in pixels."),
+    /** @description State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result. */
+    viewState: z
+      .record(
+        z.string(),
+        z
+          .unknown()
+          .describe(
+            "State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result.",
+          ),
+      )
+      .optional()
+      .nullable()
+      .describe(
+        "State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result.",
+      ),
   })
   .passthrough();
 

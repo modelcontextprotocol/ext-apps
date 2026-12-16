@@ -314,11 +314,13 @@ body {
 }
 
 .main.fullscreen .toolbar {
-  /* Hosts wrap fullscreen in their own header (title + close), which already
-   * clears the top safe-area — so no --safe-top here, only sides. */
-  padding: 0.25rem calc(0.5rem + var(--safe-right, 0px)) 0.25rem
+  /* Some hosts draw their header (title + close) over the view and report the
+   * covered height as the top inset. A host that keeps it above the view and
+   * still reports a top inset gets that much empty space here (see #587). */
+  padding: calc(0.25rem + var(--safe-top, 0px))
+    calc(0.5rem + var(--safe-right, 0px)) 0.25rem
     calc(0.5rem + var(--safe-left, 0px));
-  min-height: 40px;
+  min-height: calc(40px + var(--safe-top, 0px));
   /* Inline can wrap (narrow chat bubble); fullscreen has the width, and
    * wrapping would double the bar height + desync the search-bar offset. */
   flex-wrap: nowrap;
@@ -326,7 +328,7 @@ body {
 
 .main.fullscreen .search-bar {
   /* -1px overlaps the toolbar border so the dropdown looks attached. */
-  top: 39px;
+  top: calc(39px + var(--safe-top, 0px));
   right: calc(var(--safe-right, 0px) - 1px);
 }
 
