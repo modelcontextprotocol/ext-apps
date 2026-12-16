@@ -197,6 +197,32 @@ function registerAppResource_withCsp(
 }
 
 /**
+ * Example: Declaring the display modes of a view.
+ */
+function registerAppResource_withDisplayModes(
+  server: McpServer,
+  mapHtml: string,
+) {
+  //#region registerAppResource_withDisplayModes
+  registerAppResource(server, "Map", "ui://map/view.html", {}, async () => ({
+    contents: [
+      {
+        uri: "ui://map/view.html",
+        mimeType: RESOURCE_MIME_TYPE,
+        text: mapHtml,
+        _meta: {
+          ui: {
+            availableDisplayModes: ["inline", "fullscreen"],
+            preferredDisplayMode: "fullscreen", // A hint: hosts may ignore it
+          },
+        },
+      },
+    ],
+  }));
+  //#endregion registerAppResource_withDisplayModes
+}
+
+/**
  * Example: registerAppResource with stable origin for external API CORS allowlists.
  */
 function registerAppResource_withDomain(
