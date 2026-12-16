@@ -59,6 +59,24 @@ test("starts in the preferred mode, and the user can leave it", async ({
   await expect(exitButton).toBeHidden();
 });
 
+test("does not apply the preference to a call restored after a reload", async ({
+  page,
+}) => {
+  const { shownMode, exitButton } = await openApp(page, {
+    availableDisplayModes: ["inline", "fullscreen"],
+    preferredDisplayMode: "fullscreen",
+  });
+  await expect(shownMode).toHaveText("fullscreen");
+  // The host restores a call only once it has stored its result
+  await expect
+    .poll(() => page.evaluate(() => localStorage["basic-host:tool-calls"]))
+    .toContain('"result"');
+
+  await page.reload();
+  await expect(shownMode).toHaveText("inline");
+  await expect(exitButton).toBeHidden();
+});
+
 test("starts inline without a preference", async ({ page }) => {
   const { shownMode, exitButton } = await openApp(page, {
     availableDisplayModes: ["inline", "fullscreen"],
