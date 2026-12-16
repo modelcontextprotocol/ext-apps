@@ -93,6 +93,8 @@ export interface ToolCallInfo {
   input: Record<string, unknown>;
   resultPromise: Promise<CallToolResult>;
   appResourcePromise?: Promise<UiResourceData>;
+  /** Whether the call was made before the page was reloaded. */
+  restored: boolean;
 }
 
 
@@ -108,7 +110,7 @@ export function callTool(
 ): ToolCallInfo {
   log.info("Calling tool", name, "with input", input);
   const resultPromise = serverInfo.client.callTool({ name, arguments: input }) as Promise<CallToolResult>;
-  return newToolCallInfo(crypto.randomUUID(), serverInfo, name, input, resultPromise);
+  return newToolCallInfo(crypto.randomUUID(), serverInfo, name, input, resultPromise, false);
 }
 
 
@@ -123,7 +125,7 @@ export function restoreToolCalls(servers: ServerInfo[]): ToolCallInfo[] {
     const serverInfo = servers.find((s) => s.url === serverUrl && s.name === serverName);
     if (result && serverInfo?.tools.has(toolName)) {
       log.info("Restoring tool call", toolName, id);
-      toolCalls.push(newToolCallInfo(id, serverInfo, toolName, input, Promise.resolve(result)));
+      toolCalls.push(newToolCallInfo(id, serverInfo, toolName, input, Promise.resolve(result), true));
     } else {
       // The page was reloaded before the call finished (its result is lost),
       // or its server or tool is gone. A real host would keep the call and
@@ -142,13 +144,14 @@ function newToolCallInfo(
   name: string,
   input: Record<string, unknown>,
   resultPromise: Promise<CallToolResult>,
+  restored: boolean,
 ): ToolCallInfo {
   const tool = serverInfo.tools.get(name);
   if (!tool) {
     throw new Error(`Unknown tool: ${name}`);
   }
 
-  const toolCallInfo: ToolCallInfo = { id, serverInfo, tool, input, resultPromise };
+  const toolCallInfo: ToolCallInfo = { id, serverInfo, tool, input, resultPromise, restored };
 
   const uiResourceUri = getToolUiResourceUri(tool);
   if (uiResourceUri) {
@@ -205,11 +208,12 @@ async function getUiResource(serverInfo: ServerInfo, uri: string): Promise<UiRes
 
 /**
  * The mode in which to first show an app: the one it prefers, otherwise the
- * first of this host's modes that it supports.
+ * first of this host's modes that it supports. The preference is for a new
+ * call: a reload must not put restored apps (back) over the page.
  */
-export function getInitialDisplayMode(uiMeta?: McpUiResourceMeta): McpUiDisplayMode {
+export function getInitialDisplayMode(uiMeta: McpUiResourceMeta | undefined, restored: boolean): McpUiDisplayMode {
   const viewModes = getViewDisplayModes(uiMeta);
-  return getPreferredDisplayMode(uiMeta, DISPLAY_MODES)
+  return (restored ? undefined : getPreferredDisplayMode(uiMeta, DISPLAY_MODES))
     ?? DISPLAY_MODES.find((mode) => viewModes?.includes(mode))
     ?? "inline";
 }

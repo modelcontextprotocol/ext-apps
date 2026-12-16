@@ -479,7 +479,7 @@ function AppIFramePanel({ toolCallInfo, isDestroying, onRequestClose, onTeardown
     // CSP is set via HTTP headers (tamper-proof), permissions via iframe allow attribute
     toolCallInfo.appResourcePromise.then(({ csp, permissions, uiMeta }) => {
       // Known from the resource, so the app is laid out once, before it loads
-      const initialDisplayMode = getInitialDisplayMode(uiMeta);
+      const initialDisplayMode = getInitialDisplayMode(uiMeta, toolCallInfo.restored);
       setDisplayMode(initialDisplayMode);
 
       loadSandboxProxy(iframe, csp, permissions).then((firstTime) => {
