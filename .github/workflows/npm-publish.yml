@@ -8,19 +8,24 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Every job runs Node 24: publishing with npm trusted publishing (OIDC) needs
+# npm >= 11.5.1, which Node 24 bundles (Node 22 bundles npm 10), and the jobs
+# that gate the approval must build and test on what the publish jobs build on.
+# Actions are pinned to commits and bun to a version: these jobs can publish.
+
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
-      - uses: actions/setup-node@v6
+          bun-version: "1.3.10" # as in package-lock.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
       - run: npm ci
       - run: npm run build
@@ -31,13 +36,13 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
-      - uses: actions/setup-node@v6
+          bun-version: "1.3.10" # as in package-lock.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
       - run: npm ci
       - run: npm test
@@ -57,26 +62,35 @@ jobs:
       id-token: write
 
     steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
-      - uses: actions/setup-node@v6
+          bun-version: "1.3.10" # as in package-lock.json
+      # No dependency cache in a job that publishes
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: "22"
-          cache: npm
+          node-version: "24"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
+      - name: Check that npm can publish with OIDC
+        run: |
+          NPM_VERSION=$(npm --version)
+          if [ "$(printf '%s\n' 11.5.1 "$NPM_VERSION" | sort -V | head -n 1)" != "11.5.1" ]; then
+            echo "::error::npm $NPM_VERSION is too old for trusted publishing (needs 11.5.1 or later)"
+            exit 1
+          fi
       - run: npm ci
-
       - name: Determine npm tag
         id: npm-tag
+        env:
+          TARGET_COMMITISH: ${{ github.event.release.target_commitish }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          # Check if this is a beta release
-          if [[ "$VERSION" == *"-beta"* ]]; then
+          # Check if this is a prerelease
+          if [[ "$VERSION" == *"-"* ]]; then
             echo "tag=--tag beta" >> $GITHUB_OUTPUT
           # Check if this release is from a non-main branch (patch/maintenance release)
-          elif [[ "${{ github.event.release.target_commitish }}" != "main" ]]; then
+          elif [[ "$TARGET_COMMITISH" != "main" ]]; then
             # Use "release-X.Y" as tag for old branch releases
             MAJOR_MINOR=$(echo "$VERSION" | cut -d. -f1,2)
             echo "tag=--tag release-${MAJOR_MINOR}" >> $GITHUB_OUTPUT
@@ -84,9 +98,9 @@ jobs:
             echo "tag=" >> $GITHUB_OUTPUT
           fi
 
+      # No token: npm authenticates with this job's OIDC identity, which each
+      # package's trusted publisher on npm must match (this file, `Release`).
       - run: npm publish --provenance --access public ${{ steps.npm-tag.outputs.tag }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_SECRET }}
 
   publish-examples:
     runs-on: ubuntu-latest
@@ -125,34 +139,44 @@ jobs:
           - wiki-explorer-server
 
     steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
-      - uses: actions/setup-node@v6
+          bun-version: "1.3.10" # as in package-lock.json
+      # No dependency cache in a job that publishes
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: "22"
-          cache: npm
+          node-version: "24"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
+      - name: Check that npm can publish with OIDC
+        run: |
+          NPM_VERSION=$(npm --version)
+          if [ "$(printf '%s\n' 11.5.1 "$NPM_VERSION" | sort -V | head -n 1)" != "11.5.1" ]; then
+            echo "::error::npm $NPM_VERSION is too old for trusted publishing (needs 11.5.1 or later)"
+            exit 1
+          fi
       - run: npm ci
-
       - name: Build example
         run: npm run build --workspace examples/${{ matrix.example }}
 
       - name: Determine npm tag
         id: npm-tag
+        env:
+          TARGET_COMMITISH: ${{ github.event.release.target_commitish }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if [[ "$VERSION" == *"-"* ]]; then
             echo "tag=--tag beta" >> $GITHUB_OUTPUT
+          elif [[ "$TARGET_COMMITISH" != "main" ]]; then
+            MAJOR_MINOR=$(echo "$VERSION" | cut -d. -f1,2)
+            echo "tag=--tag release-${MAJOR_MINOR}" >> $GITHUB_OUTPUT
           else
             echo "tag=" >> $GITHUB_OUTPUT
           fi
 
       - name: Publish example
         run: npm publish --workspace examples/${{ matrix.example }} --provenance --access public ${{ steps.npm-tag.outputs.tag }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_SECRET }}
 
   publish-mcpb:
     runs-on: ubuntu-latest
@@ -164,13 +188,13 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
-      - uses: actions/setup-node@v6
+          bun-version: "1.3.10" # as in package-lock.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
       - run: npm ci
 
