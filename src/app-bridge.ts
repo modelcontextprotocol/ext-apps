@@ -214,6 +214,52 @@ function withoutViewState<T extends { viewState?: unknown }>(value: T): T {
   return rest as T;
 }
 
+/**
+ * Serializes `value` as JSON, and gives up as soon as the result cannot fit in
+ * `maxBytes`.
+ *
+ * A value that arrives over `postMessage` can hold one large value many times
+ * over, or an array that is mostly holes, so its JSON can be far larger than
+ * the message was. Serializing all of it first would let a view stall the host.
+ *
+ * @returns The JSON, or `undefined` if it is longer than `maxBytes` in UTF-8
+ * @throws If `value` cannot be serialized (a `BigInt`, a cycle)
+ */
+function stringifyWithin(value: object, maxBytes: number): string | undefined {
+  const tooLarge = new Error("Too large");
+  // No more than the bytes written so far: one per value, or a string's length
+  // with its quotes, plus each property's name with its quotes and colon.
+  let atLeast = 0;
+  // Properties that JSON leaves out add no bytes, but still take time.
+  let leftOut = 0;
+  let isRoot = true;
+  let json: string;
+  try {
+    json = JSON.stringify(value, function (this: unknown, key, item: unknown) {
+      const absent =
+        item === undefined ||
+        typeof item === "function" ||
+        typeof item === "symbol";
+      if (isRoot) {
+        isRoot = false;
+      } else if (Array.isArray(this)) {
+        if (absent) atLeast += 4; // null
+      } else if (absent) {
+        leftOut++;
+      } else {
+        atLeast += key.length + 3;
+      }
+      if (!absent) atLeast += typeof item === "string" ? item.length + 2 : 1;
+      if (atLeast > maxBytes || leftOut > maxBytes) throw tooLarge;
+      return item;
+    });
+  } catch (error) {
+    if (error === tooLarge) return undefined;
+    throw error;
+  }
+  return new TextEncoder().encode(json).length > maxBytes ? undefined : json;
+}
+
 function isDisplayMode(value: unknown): value is McpUiDisplayMode {
   return McpUiDisplayModeSchema.safeParse(value).success;
 }
@@ -1380,26 +1426,24 @@ export class AppBridge extends Protocol<BaseContext> {
     // A state that arrives over `postMessage` is a structured clone, and can
     // hold what JSON cannot (an `ArrayBuffer`, a `Map`, a `BigInt`...). What
     // is measured must be what is stored, so the JSON form is both.
-    let json: string;
-    let copy: McpUiSetViewStateRequest["params"]["state"];
+    // The size that the spec defines: `JSON.stringify` serializes as RFC 8785
+    // Section 3.2.2 specifies.
+    let json: string | undefined;
     try {
-      json = JSON.stringify(state);
-      copy = JSON.parse(json);
+      json = stringifyWithin(state, capability.maxBytes);
     } catch {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
         "View state is not JSON",
       );
     }
-    // The size that the spec defines: `JSON.stringify` serializes as RFC 8785
-    // Section 3.2.2 specifies.
-    if (new TextEncoder().encode(json).length > capability.maxBytes) {
+    if (json === undefined) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
         "View state too large",
       );
     }
-    return copy;
+    return JSON.parse(json);
   }
 
   /** Calls the handler for one save, and keeps the state if it succeeds. */

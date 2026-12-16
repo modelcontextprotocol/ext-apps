@@ -881,6 +881,43 @@ describe("App <-> AppBridge integration", () => {
         expect(stored).toHaveLength(1);
       });
 
+      it("stops serializing a state once it cannot fit", async () => {
+        await connectWith({ maxBytes: 100 }, { viewState: null });
+
+        // Over postMessage one value can be held many times, and an array can
+        // be mostly holes: the JSON is then far larger than the message was.
+        let readPastTheLimit = false;
+        const rest = {
+          get more() {
+            readPastTheLimit = true;
+            return 1;
+          },
+        };
+        await expect(
+          rawSave({ filler: "x".repeat(200), rest }),
+        ).rejects.toMatchObject({ code: -32602 });
+        expect(readPastTheLimit).toBe(false);
+
+        const shared = { text: "x".repeat(50) };
+        await expect(
+          rawSave({ copies: Array.from({ length: 1000 }, () => shared) }),
+        ).rejects.toMatchObject({ code: -32602 });
+        await expect(rawSave({ holes: new Array(1000) })).rejects.toMatchObject(
+          { code: -32602 },
+        );
+        const blanks = Object.fromEntries(
+          Array.from({ length: 1000 }, (_, i) => [`k${i}`, undefined]),
+        );
+        await expect(rawSave(blanks)).rejects.toMatchObject({ code: -32602 });
+        expect(stored).toHaveLength(0);
+
+        // What JSON leaves out does not count against a state that fits
+        await expect(
+          rawSave({ kept: [1, undefined], dropped: undefined }),
+        ).resolves.toEqual({});
+        expect(JSON.stringify(stored)).toBe('[{"kept":[1,null]}]');
+      });
+
       it("reports an error whose code is not JSON-RPC's as -32603, without its message", async () => {
         const host = await connectWith({ maxBytes: 100 }, { viewState: null });
         host.onsetviewstate = async () => {
