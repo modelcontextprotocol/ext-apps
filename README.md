@@ -1,8 +1,8 @@
 <!-- LOGO -->
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="media/mcp-white.svg">
-    <source media="(prefers-color-scheme: light)" srcset="media/mcp.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="media/mcp-apps-black.svg">
+    <source media="(prefers-color-scheme: light)" srcset="media/mcp-white-compact.svg">
     <img src="media/mcp.svg" alt="MCP Apps" width="128">
   </picture>
   <h1>MCP Apps</h1>
