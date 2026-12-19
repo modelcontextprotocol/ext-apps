@@ -315,3 +315,53 @@ test.describe(`Integration Test Server - Interactions`, () => {
     expect(logs.some((log) => log.includes("Open link request"))).toBe(true);
   });
 });
+
+// Entrypoint tests: the user opens a tool's View from the host's own UI.
+// Each needs the example that declares that type of entrypoint, so it only
+// runs if that example is included (either no filter or EXAMPLE=<its folder>)
+test.describe("Entrypoints", () => {
+  const skipWithout = (key: string) =>
+    test.skip(
+      !SERVERS.some((s) => s.key === key),
+      `Skipped: ${key} not in EXAMPLE filter`,
+    );
+  const toolInputPanel = (page: Page) =>
+    page.locator('[class*="collapsiblePanel"]', { hasText: "Tool Input" });
+
+  test("global: user opens a tool's View directly, with no arguments", async ({
+    page,
+  }) => {
+    skipWithout("system-monitor");
+    await page.goto("/?theme=hide");
+    // The host lists the tool by its title, next to the name of its server
+    const entrypoint = page.getByRole("button", { name: /Get System Info/ });
+    await expect(entrypoint).toContainText("System Monitor Server");
+    await entrypoint.click();
+    await waitForAppLoad(page);
+
+    await expect(page.locator('[class*="appHeader"]')).toContainText(
+      "System Monitor Server:get-system-info",
+    );
+    await expect(toolInputPanel(page)).toContainText("{}");
+    await expect(
+      getAppFrame(page).getByText("System Monitor", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("thread: user opens a tool's View in the conversation", async ({
+    page,
+  }) => {
+    skipWithout("budget-allocator");
+    await page.goto("/?theme=hide");
+    await page
+      .locator('[class*="entrypoints"]', { hasText: "In this conversation" })
+      .getByRole("button", { name: /Get Budget Data/ })
+      .click();
+    await waitForAppLoad(page);
+
+    await expect(page.locator('[class*="appHeader"]')).toContainText(
+      "Budget Allocator Server:get-budget-data",
+    );
+    await expect(toolInputPanel(page)).toContainText("{}");
+  });
+});

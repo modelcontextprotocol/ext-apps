@@ -1,19 +1,23 @@
-import { getToolUiResourceUri, McpUiToolMetaSchema } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { getToolUiResourceUri, type McpUiDisplayMode, McpUiToolMetaSchema } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { Tool } from "@modelcontextprotocol/client";
 import { Component, type ErrorInfo, type ReactNode, StrictMode, Suspense, use, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { callTool, connectToServer, hasAppHtml, initializeApp, loadSandboxProxy, log, newAppBridge, type ServerInfo, type ToolCallInfo, type ModelContext, type AppMessage } from "./implementation";
+import { callTool, connectToServer, getInitialDisplayMode, hasAppHtml, initializeApp, loadSandboxProxy, log, newAppBridge, restoreToolCalls, type AppConnection, type ServerInfo, type ToolCallInfo, type ModelContext, type AppMessage } from "./implementation";
+import { addStoredToolCall, removeStoredToolCall, setStoredToolCallResult } from "./storage";
+import { Entrypoints } from "./entrypoints";
 import { getTheme, toggleTheme, onThemeChange, type Theme } from "./theme";
 import styles from "./index.module.css";
 
 /**
  * Check if a tool is visible to the model (not app-only).
  * Tools with `visibility: ["app"]` should not be shown in tool lists.
+ * Parses `visibility` alone: a malformed sibling field must not make an app-only tool visible.
  */
 function isToolVisibleToModel(tool: { _meta?: Record<string, unknown> }): boolean {
-  const result = McpUiToolMetaSchema.safeParse(tool._meta?.ui);
+  const ui = tool._meta?.ui as { visibility?: unknown } | undefined;
+  const result = McpUiToolMetaSchema.shape.visibility.safeParse(ui?.visibility);
   if (!result.success) return true; // default: visible to model
-  const visibility = result.data.visibility;
+  const visibility = result.data;
   if (!visibility) return true; // default: visible to model
   return visibility.includes("model");
 }
@@ -52,9 +56,6 @@ interface HostProps {
   serversPromise: Promise<ServerInfo[]>;
 }
 
-type ToolCallEntry = ToolCallInfo & { id: number };
-let nextToolCallId = 0;
-
 // Parse URL query params for debugging: ?server=name&tool=name&call=true&theme=hide
 function getQueryParams() {
   const params = new URLSearchParams(window.location.search);
@@ -89,21 +90,51 @@ function ThemeToggle() {
 
 
 function Host({ serversPromise }: HostProps) {
-  const [toolCalls, setToolCalls] = useState<ToolCallEntry[]>([]);
-  const [destroyingIds, setDestroyingIds] = useState<Set<number>>(new Set());
+  const [toolCalls, setToolCalls] = useState<ToolCallInfo[]>([]);
+  const [destroyingIds, setDestroyingIds] = useState<Set<string>>(new Set());
   const queryParams = useMemo(() => getQueryParams(), []);
 
-  const requestClose = (id: number) => {
+  // After a page reload, render the stored tool calls again once the servers
+  // are connected. (The `cancelled` flag guards against React Strict Mode's
+  // double invocation.)
+  useEffect(() => {
+    let cancelled = false;
+    serversPromise.then((servers) => {
+      if (cancelled) return;
+      const restored = restoreToolCalls(servers);
+      setToolCalls((calls) => [...restored, ...calls]);
+    }, () => { /* Reported by ServerSelect's error boundary */ });
+    return () => { cancelled = true; };
+  }, [serversPromise]);
+
+  const addToolCall = (info: ToolCallInfo) => {
+    setToolCalls((calls) => [...calls, info]);
+
+    // Store a call that has a View, then its result, so that a page reload can
+    // render the View again without calling the tool. A failed call is not kept.
+    if (!hasAppHtml(info)) return;
+    const { id, serverInfo, tool, input } = info;
+    addStoredToolCall({ id, serverUrl: serverInfo.url, serverName: serverInfo.name, toolName: tool.name, input });
+    info.resultPromise.then(
+      (result) => setStoredToolCallResult(serverInfo.url, id, result),
+      () => removeStoredToolCall(serverInfo.url, id),
+    );
+  };
+
+  const requestClose = (id: string) => {
     setDestroyingIds((s) => new Set(s).add(id));
   };
 
-  const completeClose = (id: number) => {
+  const completeClose = ({ id, serverInfo }: ToolCallInfo) => {
     setDestroyingIds((s) => {
       const next = new Set(s);
       next.delete(id);
       return next;
     });
     setToolCalls((calls) => calls.filter((c) => c.id !== id));
+    // Closing a call is this host's "delete the conversation": the state that
+    // its View saved goes with it.
+    removeStoredToolCall(serverInfo.url, id);
   };
 
   return (
@@ -115,16 +146,19 @@ function Host({ serversPromise }: HostProps) {
           toolCallInfo={info}
           isDestroying={destroyingIds.has(info.id)}
           onRequestClose={() => requestClose(info.id)}
-          onCloseComplete={() => completeClose(info.id)}
+          onCloseComplete={() => completeClose(info)}
         />
       ))}
       <CallToolPanel
         serversPromise={serversPromise}
-        addToolCall={(info) => setToolCalls([...toolCalls, { ...info, id: nextToolCallId++ }])}
+        addToolCall={addToolCall}
         initialServer={queryParams.server}
         initialTool={queryParams.tool}
         autoCall={queryParams.call}
       />
+      <Suspense>
+        <Entrypoints serversPromise={serversPromise} addToolCall={addToolCall} />
+      </Suspense>
     </>
   );
 }
@@ -197,7 +231,12 @@ function CallToolPanel({ serversPromise, addToolCall, initialServer, initialTool
     const url = new URL(window.location.href);
     url.searchParams.set("server", server.name);
     url.searchParams.set("tool", tool);
-    url.searchParams.set("call", "true"); // Auto-call on refresh
+    if (hasAppHtml(toolCallInfo)) {
+      // The call is stored and restored on refresh, so don't auto-call again
+      url.searchParams.delete("call");
+    } else {
+      url.searchParams.set("call", "true"); // Auto-call on refresh
+    }
     history.replaceState(null, "", url.toString());
   };
 
@@ -214,6 +253,8 @@ function CallToolPanel({ serversPromise, addToolCall, initialServer, initialTool
               initialTool={initialTool}
               autoCall={autoCall && !hasAutoCalledRef.called}
               onAutoCall={(server, tool) => {
+                // React Strict Mode runs the calling effect twice
+                if (hasAutoCalledRef.called) return;
                 hasAutoCalledRef.called = true;
                 handleSubmit(server, tool);
               }}
@@ -363,6 +404,7 @@ function ToolCallInfoPanel({ toolCallInfo, isDestroying, onRequestClose, onClose
             <AppIFramePanel
               toolCallInfo={toolCallInfo}
               isDestroying={isDestroying}
+              onRequestClose={onRequestClose}
               onTeardownComplete={onCloseComplete}
             />
           </Suspense>
@@ -420,38 +462,45 @@ function CollapsiblePanel({ icon, label, content, badge, defaultExpanded = false
 interface AppIFramePanelProps {
   toolCallInfo: Required<ToolCallInfo>;
   isDestroying?: boolean;
+  onRequestClose?: () => void;
   onTeardownComplete?: () => void;
 }
-function AppIFramePanel({ toolCallInfo, isDestroying, onTeardownComplete }: AppIFramePanelProps) {
+function AppIFramePanel({ toolCallInfo, isDestroying, onRequestClose, onTeardownComplete }: AppIFramePanelProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const appBridgeRef = useRef<ReturnType<typeof newAppBridge> | null>(null);
+  const appRef = useRef<AppConnection | null>(null);
   const [modelContext, setModelContext] = useState<ModelContext | null>(null);
   const [messages, setMessages] = useState<AppMessage[]>([]);
-  const [displayMode, setDisplayMode] = useState<"inline" | "fullscreen">("inline");
+  const [displayMode, setDisplayMode] = useState<McpUiDisplayMode>("inline");
 
   useEffect(() => {
     const iframe = iframeRef.current!;
 
     // First get CSP and permissions from resource, then load sandbox
     // CSP is set via HTTP headers (tamper-proof), permissions via iframe allow attribute
-    toolCallInfo.appResourcePromise.then(({ csp, permissions }) => {
+    toolCallInfo.appResourcePromise.then(({ csp, permissions, uiMeta }) => {
+      // Known from the resource, so the app is laid out once, before it loads
+      const initialDisplayMode = getInitialDisplayMode(uiMeta, toolCallInfo.restored);
+      setDisplayMode(initialDisplayMode);
+
       loadSandboxProxy(iframe, csp, permissions).then((firstTime) => {
         // The `firstTime` check guards against React Strict Mode's double
         // invocation (mount → unmount → remount simulation in development).
         // Outside of Strict Mode, this `useEffect` runs only once per
         // `toolCallInfo`.
         if (firstTime) {
-          const appBridge = newAppBridge(toolCallInfo.serverInfo, iframe, {
+          const app = newAppBridge(toolCallInfo.serverInfo, iframe, {
             onContextUpdate: setModelContext,
             onMessage: (msg) => setMessages((prev) => [...prev, msg]),
             onDisplayModeChange: setDisplayMode,
           }, {
             // Provide container dimensions - maxHeight for flexible sizing
             containerDimensions: { maxHeight: 6000 },
-            displayMode: "inline",
+            displayMode: initialDisplayMode,
+            uiMeta,
+            toolCallId: toolCallInfo.id,
           });
-          appBridgeRef.current = appBridge;
-          initializeApp(iframe, appBridge, toolCallInfo);
+          appRef.current = app;
+          initializeApp(iframe, app.appBridge, toolCallInfo);
         }
       });
     });
@@ -464,14 +513,14 @@ function AppIFramePanel({ toolCallInfo, isDestroying, onTeardownComplete }: AppI
   useEffect(() => {
     if (!isDestroying) return;
 
-    if (!appBridgeRef.current) {
+    if (!appRef.current) {
       // Bridge not ready yet (e.g., user closed before iframe loaded)
       onTeardownComplete?.();
       return;
     }
 
     log.info("Sending teardown notification to MCP App");
-    appBridgeRef.current.teardownResource({})
+    appRef.current.appBridge.teardownResource({})
       .catch((err) => {
         log.warn("Teardown request failed (app may have already closed):", err);
       })
@@ -510,12 +559,29 @@ function AppIFramePanel({ toolCallInfo, isDestroying, onTeardownComplete }: AppI
   };
   const messagesText = messages.map(formatMessage).join("\n\n");
 
-  const panelClassName = displayMode === "fullscreen"
+  // Teardown waits for the app's answer: don't cover the page meanwhile
+  const isFullscreen = displayMode === "fullscreen" && !isDestroying;
+  const panelClassName = isFullscreen
     ? `${styles.appIframePanel} ${styles.fullscreen}`
     : styles.appIframePanel;
 
+  // Host-owned way out of fullscreen: the app may have been started there by
+  // its resource's metadata, before the user has seen it. An app that cannot
+  // be shown inline (or has not loaded yet) is closed instead.
+  const exitFullscreen = () => {
+    if (appRef.current?.setDisplayMode("inline") !== "inline") {
+      onRequestClose?.();
+    }
+  };
+
   return (
     <div className={panelClassName}>
+      {isFullscreen && (
+        <div className={styles.fullscreenBar}>
+          <span>{toolCallInfo.serverInfo.name}:{toolCallInfo.tool.name}</span>
+          <button onClick={exitFullscreen}>Exit fullscreen</button>
+        </div>
+      )}
       <iframe ref={iframeRef} />
       {messages.length > 0 && (
         <CollapsiblePanel
