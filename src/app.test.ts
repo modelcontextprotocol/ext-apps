@@ -574,3 +574,357 @@ describe("App.setViewState", () => {
     expect(pair.app.getHostContext()?.viewState).toBeUndefined();
   });
 });
+
+describe("App.setupSizeChangedNotifications", () => {
+  type SavedGlobal = {
+    key: keyof typeof globalThis;
+    existed: boolean;
+    descriptor?: PropertyDescriptor;
+  };
+
+  const savedGlobals: SavedGlobal[] = [];
+
+  function mockGlobal(key: keyof typeof globalThis, value: unknown) {
+    if (!savedGlobals.some((entry) => entry.key === key)) {
+      const existed = Object.prototype.hasOwnProperty.call(globalThis, key);
+      savedGlobals.push({
+        key,
+        existed,
+        descriptor: existed
+          ? Object.getOwnPropertyDescriptor(globalThis, key)
+          : undefined,
+      });
+    }
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      writable: true,
+      value,
+    });
+  }
+
+  afterEach(() => {
+    for (const { key, existed, descriptor } of savedGlobals
+      .splice(0)
+      .reverse()) {
+      if (existed && descriptor) {
+        Object.defineProperty(globalThis, key, descriptor);
+      } else {
+        delete (globalThis as Record<string, unknown>)[key as string];
+      }
+    }
+  });
+
+  function setupDomMocks(initial?: {
+    innerWidth?: number;
+    rectHeight?: number;
+    bodyScrollHeight?: number;
+    htmlScrollHeight?: number;
+    initialHtmlStyleHeight?: string;
+    includeBody?: boolean;
+    includeMutationObserver?: boolean;
+  }) {
+    const state = {
+      innerWidth: initial?.innerWidth ?? 400,
+      rectHeight: initial?.rectHeight ?? 200,
+      bodyScrollHeight: initial?.bodyScrollHeight ?? 200,
+      htmlScrollHeight: initial?.htmlScrollHeight ?? 200,
+    };
+
+    const styleHeightsDuringRead: {
+      rect: string[];
+      bodyScroll: string[];
+      htmlScroll: string[];
+    } = {
+      rect: [],
+      bodyScroll: [],
+      htmlScroll: [],
+    };
+
+    const htmlStyle = { height: initial?.initialHtmlStyleHeight ?? "" };
+    const html = {
+      style: htmlStyle,
+      getBoundingClientRect() {
+        styleHeightsDuringRead.rect.push(htmlStyle.height);
+        return { height: state.rectHeight };
+      },
+      get scrollHeight() {
+        styleHeightsDuringRead.htmlScroll.push(htmlStyle.height);
+        return state.htmlScrollHeight;
+      },
+    };
+    const body =
+      initial?.includeBody === false
+        ? null
+        : {
+            get scrollHeight() {
+              styleHeightsDuringRead.bodyScroll.push(htmlStyle.height);
+              return state.bodyScrollHeight;
+            },
+          };
+
+    const rafQueue: FrameRequestCallback[] = [];
+    const flushRaf = async () => {
+      const callbacks = rafQueue.splice(0);
+      for (const cb of callbacks) {
+        cb(0);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+
+    class FakeResizeObserver {
+      static instances: FakeResizeObserver[] = [];
+      callback: ResizeObserverCallback;
+      observed: Element[] = [];
+      disconnected = false;
+
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+        FakeResizeObserver.instances.push(this);
+      }
+
+      observe(target: Element) {
+        if (!target) {
+          throw new TypeError(
+            "Failed to execute 'observe' on 'ResizeObserver': parameter 1 is not of type 'Element'.",
+          );
+        }
+        this.observed.push(target);
+      }
+
+      unobserve() {}
+
+      disconnect() {
+        this.disconnected = true;
+      }
+
+      trigger() {
+        if (!this.disconnected) {
+          this.callback([], this as unknown as ResizeObserver);
+        }
+      }
+    }
+
+    class FakeMutationObserver {
+      static instances: FakeMutationObserver[] = [];
+      callback: MutationCallback;
+      observed: Array<{ target: Node; options?: MutationObserverInit }> = [];
+      disconnected = false;
+
+      constructor(callback: MutationCallback) {
+        this.callback = callback;
+        FakeMutationObserver.instances.push(this);
+      }
+
+      observe(target: Node, options?: MutationObserverInit) {
+        this.observed.push({ target, options });
+      }
+
+      disconnect() {
+        this.disconnected = true;
+      }
+
+      takeRecords(): MutationRecord[] {
+        return [];
+      }
+
+      trigger() {
+        if (!this.disconnected) {
+          this.callback([], this as unknown as MutationObserver);
+        }
+      }
+    }
+
+    mockGlobal("document", { documentElement: html, body });
+    mockGlobal("window", {
+      get innerWidth() {
+        return state.innerWidth;
+      },
+    });
+    mockGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    mockGlobal("ResizeObserver", FakeResizeObserver);
+    mockGlobal(
+      "MutationObserver",
+      initial?.includeMutationObserver === false
+        ? undefined
+        : FakeMutationObserver,
+    );
+
+    return {
+      state,
+      html,
+      body,
+      styleHeightsDuringRead,
+      flushRaf,
+      resizeObservers: FakeResizeObserver.instances,
+      mutationObservers: FakeMutationObserver.instances,
+    };
+  }
+
+  function sizeChangedParams(sentByApp: JSONRPCMessage[]) {
+    return sentByApp
+      .filter(
+        (
+          message,
+        ): message is JSONRPCMessage & {
+          method: "ui/notifications/size-changed";
+          params: { width?: number; height?: number };
+        } =>
+          "method" in message &&
+          message.method === "ui/notifications/size-changed",
+      )
+      .map((message) => message.params);
+  }
+
+  it("re-measures and emits size-changed when document.body mutates without ResizeObserver firing", async () => {
+    const dom = setupDomMocks({
+      innerWidth: 400,
+      rectHeight: 200,
+      bodyScrollHeight: 200,
+      htmlScrollHeight: 200,
+    });
+    const pair = await connectPair();
+    connected.push(pair);
+
+    const cleanup = pair.app.setupSizeChangedNotifications();
+    await dom.flushRaf();
+    expect(sizeChangedParams(pair.sentByApp)).toEqual([
+      { width: 400, height: 200 },
+    ]);
+
+    expect(dom.mutationObservers).toHaveLength(1);
+    expect(dom.mutationObservers[0].observed).toEqual([
+      {
+        target: dom.body as unknown as Node,
+        options: { childList: true, subtree: true, attributes: true },
+      },
+    ]);
+
+    // Simulate appending an out-of-flow portal element or toggling an attribute
+    // on document.body without triggering ResizeObserver.
+    dom.state.bodyScrollHeight = 450;
+    dom.state.htmlScrollHeight = 450;
+    dom.mutationObservers[0].trigger();
+    await dom.flushRaf();
+
+    expect(sizeChangedParams(pair.sentByApp)).toEqual([
+      { width: 400, height: 200 },
+      { width: 400, height: 450 },
+    ]);
+
+    // Removing the portal / toggling the attribute back shrinks reported height
+    // even while documentElement.scrollHeight stays floored at the 450px iframe viewport.
+    dom.state.bodyScrollHeight = 200;
+    dom.mutationObservers[0].trigger();
+    await dom.flushRaf();
+
+    expect(sizeChangedParams(pair.sentByApp)).toEqual([
+      { width: 400, height: 200 },
+      { width: 400, height: 450 },
+      { width: 400, height: 200 },
+    ]);
+
+    cleanup();
+  });
+
+  it("measures max of getBoundingClientRect and body.scrollHeight and shrinks when portal closes despite html.scrollHeight viewport floor", async () => {
+    const dom = setupDomMocks({
+      innerWidth: 500,
+      rectHeight: 200,
+      bodyScrollHeight: 200,
+      htmlScrollHeight: 200,
+      initialHtmlStyleHeight: "100%",
+    });
+    const pair = await connectPair();
+    connected.push(pair);
+
+    const cleanup = pair.app.setupSizeChangedNotifications();
+    await dom.flushRaf();
+    expect(sizeChangedParams(pair.sentByApp)).toEqual([
+      { width: 500, height: 200 },
+    ]);
+    expect(dom.html.style.height).toBe("100%");
+
+    // Out-of-flow portal extends body.scrollHeight past in-flow rectHeight, and
+    // the host grows the iframe viewport to 450px (flooring html.scrollHeight at 450).
+    dom.state.bodyScrollHeight = 449.3;
+    dom.state.htmlScrollHeight = 450;
+    dom.resizeObservers[0].trigger();
+    await dom.flushRaf();
+    expect(sizeChangedParams(pair.sentByApp)).toEqual([
+      { width: 500, height: 200 },
+      { width: 500, height: 450 },
+    ]);
+    expect(dom.styleHeightsDuringRead.bodyScroll.at(-1)).toBe("max-content");
+    expect(dom.html.style.height).toBe("100%");
+
+    // Portal is removed -> body.scrollHeight returns to in-flow height, while
+    // documentElement.scrollHeight remains floored at the 450px viewport height.
+    // Reported height must still shrink back to 200.
+    dom.state.bodyScrollHeight = 200;
+    dom.state.htmlScrollHeight = 450;
+    dom.resizeObservers[0].trigger();
+    await dom.flushRaf();
+    expect(sizeChangedParams(pair.sentByApp)).toEqual([
+      { width: 500, height: 200 },
+      { width: 500, height: 450 },
+      { width: 500, height: 200 },
+    ]);
+
+    cleanup();
+  });
+
+  it("disconnects both ResizeObserver and MutationObserver on cleanup", async () => {
+    const dom = setupDomMocks();
+    const pair = await connectPair();
+    connected.push(pair);
+
+    const cleanup = pair.app.setupSizeChangedNotifications();
+    expect(dom.resizeObservers).toHaveLength(1);
+    expect(dom.mutationObservers).toHaveLength(1);
+    expect(dom.resizeObservers[0].disconnected).toBe(false);
+    expect(dom.mutationObservers[0].disconnected).toBe(false);
+
+    cleanup();
+    expect(dom.resizeObservers[0].disconnected).toBe(true);
+    expect(dom.mutationObservers[0].disconnected).toBe(true);
+  });
+
+  it("works cleanly when MutationObserver is unavailable", async () => {
+    const dom = setupDomMocks({ includeMutationObserver: false });
+    const pair = await connectPair();
+    connected.push(pair);
+
+    const cleanup = pair.app.setupSizeChangedNotifications();
+    await dom.flushRaf();
+    expect(sizeChangedParams(pair.sentByApp)).toEqual([
+      { width: 400, height: 200 },
+    ]);
+    expect(dom.resizeObservers).toHaveLength(1);
+
+    cleanup();
+    expect(dom.resizeObservers[0].disconnected).toBe(true);
+  });
+
+  it("works cleanly and returns a working cleanup when document.body is null", async () => {
+    const dom = setupDomMocks({ includeBody: false });
+    const pair = await connectPair();
+    connected.push(pair);
+
+    const cleanup = pair.app.setupSizeChangedNotifications();
+    await dom.flushRaf();
+    expect(sizeChangedParams(pair.sentByApp)).toEqual([
+      { width: 400, height: 200 },
+    ]);
+    expect(dom.resizeObservers).toHaveLength(1);
+    expect(dom.resizeObservers[0].observed).toEqual([
+      dom.html as unknown as Element,
+    ]);
+    expect(dom.mutationObservers).toHaveLength(0);
+
+    cleanup();
+    expect(dom.resizeObservers[0].disconnected).toBe(true);
+  });
+});
