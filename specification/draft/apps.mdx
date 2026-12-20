@@ -1280,6 +1280,11 @@ MCP Apps introduces additional JSON-RPC methods for UI-specific functionality:
 
 Host SHOULD open the URL in the user's default browser or a new tab.
 
+The sandbox flags this specification requires do not include `allow-popups`, so a Host might not set it. Without it, the browser blocks `window.open()` and links with `target="_blank"` in the View, usually without a visible error. View behavior:
+* View SHOULD use `ui/open-link` to open external URLs rather than relying on `window.open()` or `target="_blank"`.
+* View MAY intercept links that third-party code opens this way, such as by handling `click` events on `<a target="_blank">` elements, and forward the URL to `ui/open-link`.
+* If the Host does not advertise the `openLinks` capability, or rejects the request, View SHOULD let the user reach the URL another way, such as by showing it so they can copy it.
+
 `ui/download-file` - Request host to download a file
 
 ```typescript
