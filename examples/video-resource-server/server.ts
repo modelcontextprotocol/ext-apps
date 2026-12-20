@@ -180,7 +180,12 @@ ${Object.entries(VIDEO_LIBRARY)
       );
       return {
         contents: [
-          { uri: RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: html },
+          {
+            uri: RESOURCE_URI,
+            mimeType: RESOURCE_MIME_TYPE,
+            text: html,
+            _meta: { ui: { csp: { resourceDomains: ["blob:"] } } },
+          },
         ],
       };
     },
