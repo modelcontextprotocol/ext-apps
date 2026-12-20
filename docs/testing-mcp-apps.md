@@ -71,6 +71,8 @@ To test your App in a real conversational environment, install your MCP server i
 - [VS Code (Insiders)](https://code.visualstudio.com/docs/copilot/customization/mcp-servers)
 - [Goose](https://block.github.io/goose/docs/getting-started/using-extensions/)
 
+To check that a host renders MCP Apps before testing your own server, add a hosted example such as `https://example-server.modelcontextprotocol.io/debug/mcp` as a remote MCP server.
+
 Once your server is configured, ask the agent to perform a task related to your App-enhanced tool. For example, if you have a weather App, ask the agent "Show me the current weather."
 
 ## Expose local servers with `cloudflared`
