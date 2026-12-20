@@ -2290,7 +2290,10 @@ export class App extends Protocol<BaseContext> {
         // destroying their scroll positions.
         const originalHeight = html.style.height;
         html.style.height = "max-content";
-        const height = Math.ceil(html.getBoundingClientRect().height);
+        const height = Math.max(
+          Math.ceil(html.getBoundingClientRect().height),
+          Math.ceil(document.body?.scrollHeight ?? 0),
+        );
         html.style.height = originalHeight;
 
         const width = Math.ceil(window.innerWidth);
@@ -2309,9 +2312,26 @@ export class App extends Protocol<BaseContext> {
     const resizeObserver = new ResizeObserver(sendBodySizeChanged);
     // Observe both html and body to catch all size changes
     resizeObserver.observe(document.documentElement);
-    resizeObserver.observe(document.body);
+    if (document.body) {
+      resizeObserver.observe(document.body);
+    }
 
-    return () => resizeObserver.disconnect();
+    // Observe body DOM mutations so out-of-flow portals (e.g. popovers/dropdowns)
+    // that don't resize in-flow layout still trigger a height measurement.
+    let mutationObserver: MutationObserver | undefined;
+    if (typeof MutationObserver !== "undefined" && document.body) {
+      mutationObserver = new MutationObserver(sendBodySizeChanged);
+      mutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+      });
+    }
+
+    return () => {
+      resizeObserver.disconnect();
+      mutationObserver?.disconnect();
+    };
   }
 
   /**
