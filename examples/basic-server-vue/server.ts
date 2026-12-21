@@ -6,13 +6,18 @@ import {
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { registerAppTool, registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import {
+  registerAppTool,
+  registerAppResource,
+  RESOURCE_MIME_TYPE,
+} from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
-// Works both from source (server.ts) and compiled (dist/server.js). Derived
-// from import.meta.url rather than import.meta.filename/dirname, which are
+
+// Works both from source (server.ts/.mts/.cts/.tsx) and compiled (dist/server.js).
+// Derived from import.meta.url rather than import.meta.filename/dirname, which are
 // undefined on Node older than 20.11.
 const SERVER_FILE = fileURLToPath(import.meta.url);
-const DIST_DIR = SERVER_FILE.endsWith(".ts")
+const DIST_DIR = /\.[mc]?tsx?$/.test(SERVER_FILE)
   ? path.join(path.dirname(SERVER_FILE), "dist")
   : path.dirname(SERVER_FILE);
 
@@ -31,7 +36,8 @@ export function createServer(): McpServer {
   // Register a tool with UI metadata. When the host calls this tool, it reads
   // `_meta.ui.resourceUri` to know which resource to fetch and render as an
   // interactive UI.
-  registerAppTool(server,
+  registerAppTool(
+    server,
     "get-time",
     {
       title: "Get Time",
@@ -46,12 +52,22 @@ export function createServer(): McpServer {
   );
 
   // Register the resource, which returns the bundled HTML/JavaScript for the UI.
-  registerAppResource(server,
-    resourceUri,
+  registerAppResource(
+    server,
+    "Get Time UI",
     resourceUri,
     { mimeType: RESOURCE_MIME_TYPE },
     async (): Promise<ReadResourceResult> => {
-      const html = await fs.readFile(path.join(DIST_DIR, "mcp-app.html"), "utf-8");
+      const htmlPath = path.join(DIST_DIR, "mcp-app.html");
+      let html: string;
+      try {
+        html = await fs.readFile(htmlPath, "utf-8");
+      } catch (err) {
+        throw new Error(
+          `Failed to load UI resource at "${htmlPath}". Ensure the app has been built.`,
+          { cause: err },
+        );
+      }
 
       return {
         contents: [
@@ -63,3 +79,4 @@ export function createServer(): McpServer {
 
   return server;
 }
+  
