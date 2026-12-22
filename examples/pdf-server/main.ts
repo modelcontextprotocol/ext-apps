@@ -33,9 +33,37 @@ export async function startStreamableHTTPServer(
   createServer: () => McpServer,
 ): Promise<void> {
   const port = parseInt(process.env.PORT ?? "3001", 10);
+  // Bind loopback by default: this server has no built-in authentication and
+  // exposes local-file tools. Set HOST=0.0.0.0 explicitly to accept remote
+  // connections; that requires MCP_AUTH_TOKEN (sent as `Authorization: Bearer`).
+  const host = process.env.HOST ?? "127.0.0.1";
+  const token = process.env.MCP_AUTH_TOKEN;
+  const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "::1";
+  if (!isLoopback && !token) {
+    console.error(
+      `[pdf-server] Refusing to listen on ${host} without MCP_AUTH_TOKEN. ` +
+        `Use HOST=127.0.0.1 for local use, or set MCP_AUTH_TOKEN.`,
+    );
+    process.exit(1);
+  }
 
-  const app = createMcpExpressApp({ host: "0.0.0.0" });
-  app.use(cors());
+  const app = createMcpExpressApp({ host });
+  // No cross-origin access unless explicitly allowlisted
+  // (MCP_ALLOWED_ORIGINS=https://host1,https://host2).
+  const allowedOrigins = (process.env.MCP_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+  app.use(cors(allowedOrigins.length > 0 ? { origin: allowedOrigins } : { origin: false }));
+  if (token) {
+    app.use("/mcp", (req: Request, res: Response, next) => {
+      if (req.headers.authorization !== `Bearer ${token}`) {
+        res.status(401).json({ error: "unauthorized" });
+        return;
+      }
+      next();
+    });
+  }
 
   app.all("/mcp", async (req: Request, res: Response) => {
     const server = createServer();
@@ -68,7 +96,7 @@ export async function startStreamableHTTPServer(
       console.error("Failed to start server:", err);
       process.exit(1);
     }
-    console.log(`MCP server listening on http://localhost:${port}/mcp`);
+    console.log(`MCP server listening on http://${host}:${port}/mcp`);
   });
 
   const shutdown = () => {
