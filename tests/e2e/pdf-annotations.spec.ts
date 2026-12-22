@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+import { getAppFrame, loadPdfServer } from "./pdf-app-helpers";
+import { startRangeServer } from "../helpers/range-counting-server";
 
 // Increase timeout for these tests — PDF loading from arxiv can be slow
 test.setTimeout(120000);
@@ -9,26 +11,6 @@ test.setTimeout(120000);
  * Tests the annotation capabilities of the PDF server through the basic-host UI.
  * Verifies that annotations can be added, rendered, and interacted with.
  */
-
-/** Wait for the MCP App to load inside nested iframes. */
-async function waitForAppLoad(page: Page) {
-  const outerFrame = page.frameLocator("iframe").first();
-  await expect(outerFrame.locator("iframe")).toBeVisible({ timeout: 30000 });
-}
-
-/** Get the app frame locator (nested: sandbox > app) */
-function getAppFrame(page: Page) {
-  return page.frameLocator("iframe").first().frameLocator("iframe").first();
-}
-
-/** Load the PDF server and call display_pdf with the default PDF. */
-async function loadPdfServer(page: Page) {
-  await page.goto("/?theme=hide");
-  await expect(page.locator("select").first()).toBeEnabled({ timeout: 30000 });
-  await page.locator("select").first().selectOption({ label: "PDF Server" });
-  await page.click('button:has-text("Call Tool")');
-  await waitForAppLoad(page);
-}
 
 /**
  * Extract the viewUUID from the display_pdf result panel.
@@ -344,6 +326,42 @@ function unwrapTextResult(raw: string): string {
 }
 
 test.describe("PDF Server - get_viewer_state", () => {
+  test("reports an error instead of a placeholder page count when loading fails", async ({
+    page,
+  }) => {
+    const server = await startRangeServer();
+    try {
+      // Let display_pdf succeed, then fail the viewer's first byte request.
+      await page.route("**/mcp", async (route) => {
+        const request = route.request();
+        if (request.method() !== "POST") return route.continue();
+        const rpc = request.postDataJSON();
+        if (rpc.params?.name !== "read_pdf_bytes") return route.continue();
+        await route.fulfill({
+          json: {
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result: {
+              isError: true,
+              content: [{ type: "text", text: "PDF unavailable" }],
+            },
+          },
+        });
+      });
+      await loadPdfServer(page, server.baseUrl + "/forms.pdf");
+      await expect(getAppFrame(page).locator("#error-message")).toContainText(
+        "PDF unavailable",
+      );
+      const viewUUID = await extractViewUUID(page);
+      await callInteract(page, { viewUUID, action: "get_viewer_state" });
+      const raw = await readLastToolResult(page, 2);
+      expect(JSON.parse(raw).isError).toBe(true);
+      expect(unwrapTextResult(raw)).toContain("no PDF is loaded");
+    } finally {
+      await server.close();
+    }
+  });
+
   test("returns page/zoom/mode and selection:null when nothing is selected", async ({
     page,
   }) => {
