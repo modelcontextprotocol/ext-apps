@@ -91,7 +91,7 @@ export async function startStreamableHTTPServer(
     }
   });
 
-  const httpServer = app.listen(port, (err) => {
+  const httpServer = app.listen(port, host, (err) => {
     if (err) {
       console.error("Failed to start server:", err);
       process.exit(1);
