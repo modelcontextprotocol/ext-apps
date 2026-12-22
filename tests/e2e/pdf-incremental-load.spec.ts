@@ -158,13 +158,7 @@ test.describe("PDF Server — incremental loading", () => {
 // range-counting fixture is the convenient place; it does not use any
 // byte-accounting features.
 test.describe("PDF Server — annotation tombstone preservation", () => {
-  // FIXME(https://github.com/modelcontextprotocol/ext-apps/issues/642):
-  // basic-host doesn't replay the cached tool result on inner-iframe reload,
-  // and a fresh display_pdf call gets a new toolId → new storage key, so the
-  // restore-from-localStorage path can't be reached. The fix itself is covered
-  // by the computeDiff/serializeDiff contract tests in
-  // src/pdf-annotations.test.ts.
-  test.fixme("deleted native annotation tombstone survives a persist before its page is scanned", async ({
+  test("deleted native annotation tombstone survives a persist before its page is scanned", async ({
     page,
   }) => {
     // Regression for the lazy baseline scan: restoredRemovedIds must be
@@ -219,11 +213,10 @@ test.describe("PDF Server — annotation tombstone preservation", () => {
       .evaluate((_, k) => localStorage.getItem(k), storageKey!);
     expect(JSON.parse(diffBefore!).removed).toContain(nativeId);
 
-    // 4. Reload the inner viewer iframe ONLY (basic-host keeps the same
-    //    cached tool result → same viewUUID/toolId → same storage key).
-    //    restoreAnnotations() now seeds restoredRemovedIds from localStorage
-    //    while the lazy scan has only seen page 1.
-    await app.locator("body").evaluate(() => location.reload());
+    // 4. Reload the host, which restores the original tool call and its ID.
+    //    Reloading only the inner frame would leave it without a tool result.
+    await page.reload();
+    await waitForAppLoad(page);
     await waitForFirstPageRendered(page);
     await expect(app.locator("#page-input")).toHaveValue("1");
 
@@ -246,24 +239,29 @@ test.describe("PDF Server — annotation tombstone preservation", () => {
       }),
     );
     await page.click('button:has-text("Call Tool")');
-    await expect(
-      app.locator('[data-annotation-id="probe-on-page-1"]'),
-    ).toHaveCount(1, { timeout: 10_000 });
 
-    // 6. Load-bearing assertion: the persisted diff still carries the
-    //    tombstone. Pre-fix, computeDiff() over the page-1-only baseline
-    //    yielded removed=[], overwriting it.
-    const diffAfter = await app
-      .locator("body")
-      .evaluate((_, k) => localStorage.getItem(k), storageKey!);
-    const removedAfter: string[] = JSON.parse(diffAfter!).removed;
-    expect(removedAfter).toContain(nativeId);
+    // 6. Wait for the new edit and the restored deletion in the same write.
+    //    Checking only the deletion could pass on the pre-reload value.
+    await expect
+      .poll(
+        () =>
+          app.locator("body").evaluate((_, key) => {
+            const raw = localStorage.getItem(key);
+            return raw && JSON.parse(raw);
+          }, storageKey!),
+        { timeout: 10_000 },
+      )
+      .toMatchObject({
+        added: [{ id: "probe-on-page-1" }],
+        removed: [nativeId],
+      });
 
     // 7. Belt-and-suspenders: navigate to page 2 (lazy scan now sees the
     //    native annotation) and confirm the panel shows it as a cleared
     //    tombstone, not a live (resurrected) card.
     await app.locator("#next-btn").click();
     await expect(app.locator("#page-input")).toHaveValue("2");
+    await app.locator("#annotations-btn").click();
     await expect(
       app.locator(`.annotation-card[data-annotation-id="${nativeId}"]`),
     ).toHaveClass(/annotation-card-cleared/);
