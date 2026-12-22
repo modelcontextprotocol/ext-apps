@@ -2519,6 +2519,10 @@ async function renderPageOffscreen(pageNum: number): Promise<string> {
  * it can be fed straight back into `add_annotations`.
  */
 async function handleGetViewerState(requestId: string): Promise<void> {
+  if (!pdfDocument) {
+    throw new Error("Cannot read viewer state: no PDF is loaded.");
+  }
+
   const CONTEXT_CHARS = 200;
 
   let selection: {
