@@ -2810,6 +2810,37 @@ describe("App <-> AppBridge integration", () => {
       expect(result.prompts).toEqual(prompts);
     });
 
+    it("ongetprompt setter registers handler for prompts/get requests", async () => {
+      const requestParams = {
+        name: "test-prompt",
+        arguments: { topic: "apps" },
+      };
+      const messages = [
+        {
+          role: "user" as const,
+          content: { type: "text" as const, text: "Tell me about apps" },
+        },
+      ];
+      const receivedRequests: unknown[] = [];
+
+      bridge.ongetprompt = async (params) => {
+        receivedRequests.push(params);
+        return { description: "Test prompt", messages };
+      };
+
+      await bridge.connect(bridgeTransport);
+      await app.connect(appTransport);
+
+      const result = await app.request({
+        method: "prompts/get",
+        params: requestParams,
+      });
+
+      expect(receivedRequests).toHaveLength(1);
+      expect(receivedRequests[0]).toMatchObject(requestParams);
+      expect(result.messages).toEqual(messages);
+    });
+
     it("sendToolListChanged sends notification to app", async () => {
       const receivedNotifications: unknown[] = [];
       bridge.oncalltool = async () => ({ content: [] });
@@ -2904,6 +2935,17 @@ describe("AppBridge outer v2 Client proxy", () => {
         {
           type: "text",
           text: `outer:${request.params.name}`,
+        },
+      ],
+    }));
+    outerServer.setRequestHandler("prompts/get", async (request) => ({
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: `outer-prompt:${request.params.name}`,
+          },
         },
       ],
     }));
@@ -3041,6 +3083,36 @@ describe("AppBridge outer v2 Client proxy", () => {
     await flush();
 
     expect(received).toEqual(["tools", "resources", "prompts"]);
+
+    await app.close();
+    await bridge.close();
+  });
+
+  it("forwards prompts/get requests through the outer Client", async () => {
+    const bridge = new AppBridge(
+      outerClient,
+      testHostInfo,
+      testHostCapabilities,
+    );
+    const app = new App(testAppInfo, {}, { autoResize: false });
+    const [appTransport, bridgeTransport] =
+      InMemoryTransport.createLinkedPair();
+
+    await bridge.connect(bridgeTransport);
+    await app.connect(appTransport);
+
+    const result = await app.request({
+      method: "prompts/get",
+      params: { name: "greeting" },
+    });
+    expect(result).toMatchObject({
+      messages: [
+        {
+          role: "user",
+          content: { type: "text", text: "outer-prompt:greeting" },
+        },
+      ],
+    });
 
     await app.close();
     await bridge.close();

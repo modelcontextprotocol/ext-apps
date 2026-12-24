@@ -390,6 +390,23 @@ function AppBridge_onlistprompts_returnPrompts(
 }
 
 /**
+ * Example: Forward get prompt requests to the MCP server.
+ */
+function AppBridge_ongetprompt_returnPrompt(
+  bridge: AppBridge,
+  mcpClient: Client,
+) {
+  //#region AppBridge_ongetprompt_returnPrompt
+  bridge.ongetprompt = async (params, extra) => {
+    return mcpClient.request(
+      { method: "prompts/get", params },
+      { signal: extra.mcpReq.signal },
+    );
+  };
+  //#endregion AppBridge_ongetprompt_returnPrompt
+}
+
+/**
  * Example: Handle ping requests from the View.
  */
 function AppBridge_onping_handleRequest(bridge: AppBridge) {
