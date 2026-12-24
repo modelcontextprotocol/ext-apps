@@ -11,6 +11,8 @@ import {
   type CreateMessageResult,
   type CreateMessageResultWithTools,
   type EmptyResult,
+  type GetPromptRequest,
+  type GetPromptResult,
   type Implementation,
   type JSONRPCRequest,
   type ListPromptsRequest,
@@ -1960,6 +1962,58 @@ export class AppBridge extends Protocol<BaseContext> {
   }
 
   /**
+   * Register a handler for get prompt requests from the view.
+   *
+   * The view sends `prompts/get` requests to retrieve a specific MCP prompt
+   * and its rendered messages. This handler allows the host to intercept and
+   * process these requests, typically by forwarding them to the MCP server.
+   *
+   * @param callback - Handler that receives get prompt params and returns a
+   *   `GetPromptResult`
+   *   - `params` - Request params including the prompt name and optional arguments
+   *   - `extra` - Request metadata (abort signal, session info)
+   *
+   * @example
+   * ```ts source="./app-bridge.examples.ts#AppBridge_ongetprompt_returnPrompt"
+   * bridge.ongetprompt = async (params, extra) => {
+   *   return mcpClient.request(
+   *     { method: "prompts/get", params },
+   *     { signal: extra.mcpReq.signal },
+   *   );
+   * };
+   * ```
+   *
+   * @see `GetPromptRequest` from @modelcontextprotocol/client for the request type
+   * @see `GetPromptResult` from @modelcontextprotocol/client for the result type
+   */
+  private _ongetprompt?: (
+    params: GetPromptRequest["params"],
+    extra: RequestHandlerExtra,
+  ) => Promise<GetPromptResult>;
+  get ongetprompt() {
+    return this._ongetprompt;
+  }
+  set ongetprompt(
+    callback:
+      | ((
+          params: GetPromptRequest["params"],
+          extra: RequestHandlerExtra,
+        ) => Promise<GetPromptResult>)
+      | undefined,
+  ) {
+    this.warnIfRequestHandlerReplaced(
+      "ongetprompt",
+      this._ongetprompt,
+      callback,
+    );
+    this._ongetprompt = callback;
+    this.replaceRequestHandler("prompts/get", async (request, extra) => {
+      if (!this._ongetprompt) throw new Error("No ongetprompt handler set");
+      return this._ongetprompt(request.params, extra);
+    });
+  }
+
+  /**
    * Notify the view that the MCP server's prompt list has changed.
    *
    * The host sends `notifications/prompts/list_changed` to the view when it
@@ -2354,7 +2408,7 @@ export class AppBridge extends Protocol<BaseContext> {
    * based on the MCP server's capabilities, proxying the following to the view:
    * - Tools (tools/call, notifications/tools/list_changed)
    * - Resources (resources/list, resources/read, resources/templates/list, notifications/resources/list_changed)
-   * - Prompts (prompts/list, notifications/prompts/list_changed)
+   * - Prompts (prompts/list, prompts/get, notifications/prompts/list_changed)
    *
    * If no client was passed to the constructor, no automatic forwarding is set up
    * and you must register handlers manually using the {@link oncalltool `oncalltool`}, {@link onlistresources `onlistresources`},
@@ -2459,6 +2513,12 @@ export class AppBridge extends Protocol<BaseContext> {
         this.onlistprompts = async (params, extra) => {
           return this._client!.request(
             { method: "prompts/list", params },
+            { signal: extra.mcpReq.signal },
+          );
+        };
+        this.ongetprompt = async (params, extra) => {
+          return this._client!.request(
+            { method: "prompts/get", params },
             { signal: extra.mcpReq.signal },
           );
         };
