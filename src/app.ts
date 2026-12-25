@@ -351,6 +351,7 @@ export class App extends Protocol<BaseContext> {
   private readonly _webMcpMirrors = new Map<string, AbortController>();
   private _webMcpCallCount = 0;
   private _webMcpWatched?: { consumer: WebMcpConsumer; listener: () => void };
+  private _cleanupAutoResize?: () => void;
   private _initializedSent = false;
   private readonly _registeredEvents = new Set<keyof AppEventMap>();
   private readonly _events = new EventDispatcher<AppEventMap>();
@@ -991,6 +992,9 @@ export class App extends Protocol<BaseContext> {
   }
 
   protected override _onclose(): void {
+    const cleanupAutoResize = this._cleanupAutoResize;
+    this._cleanupAutoResize = undefined;
+    cleanupAutoResize?.();
     // Unwatch before aborting the mirrors: unregistering them fires
     // `toolchange`, which must not try to notify over the closed transport.
     this.unwatchWebMcpToolChanges();
@@ -2424,8 +2428,9 @@ export class App extends Protocol<BaseContext> {
         this.syncWebMcpMirror(name);
       }
 
-      if (this.options?.autoResize) {
-        this.setupSizeChangedNotifications();
+      if (this.options?.autoResize && this.transport) {
+        this._cleanupAutoResize?.();
+        this._cleanupAutoResize = this.setupSizeChangedNotifications();
       }
     } catch (error) {
       // Disconnect if initialization fails.

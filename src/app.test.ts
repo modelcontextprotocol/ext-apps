@@ -245,6 +245,65 @@ describe("App base MCP SDK v2 Protocol migration", () => {
     expect(setupCalls).toBe(1);
   });
 
+  it("cleans up auto-resize observer when the app closes", async () => {
+    const app = new App(
+      { name: "view-app", version: "1.0.0" },
+      {},
+      { autoResize: true },
+    );
+    let setupCalls = 0;
+    let cleanupCalls = 0;
+    app.setupSizeChangedNotifications = () => {
+      setupCalls += 1;
+      return () => {
+        cleanupCalls += 1;
+      };
+    };
+
+    const pair = await connectPair(app);
+    connected.push(pair);
+    expect(setupCalls).toBe(1);
+    expect(cleanupCalls).toBe(0);
+
+    await pair.app.close();
+    expect(cleanupCalls).toBe(1);
+
+    // Calling close() again does not invoke cleanup a second time.
+    await pair.app.close();
+    expect(cleanupCalls).toBe(1);
+  });
+
+  it("cleans up auto-resize observer across reconnects and transport close", async () => {
+    const app = new App(
+      { name: "view-app", version: "1.0.0" },
+      {},
+      { autoResize: true },
+    );
+    let setupCalls = 0;
+    let cleanupCalls = 0;
+    app.setupSizeChangedNotifications = () => {
+      setupCalls += 1;
+      return () => {
+        cleanupCalls += 1;
+      };
+    };
+
+    const first = await connectPair(app);
+    expect(setupCalls).toBe(1);
+    expect(cleanupCalls).toBe(0);
+
+    await first.server.close();
+    expect(cleanupCalls).toBe(1);
+
+    const second = await connectPair(app);
+    connected.push(second);
+    expect(setupCalls).toBe(2);
+    expect(cleanupCalls).toBe(1);
+
+    await second.app.close();
+    expect(cleanupCalls).toBe(2);
+  });
+
   it("preserves strict late-handler timing errors", async () => {
     const app = new App(
       { name: "view-app", version: "1.0.0" },
