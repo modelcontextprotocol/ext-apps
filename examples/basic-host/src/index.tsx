@@ -431,24 +431,42 @@ interface CollapsiblePanelProps {
 }
 function CollapsiblePanel({ icon, label, content, badge, defaultExpanded = false }: CollapsiblePanelProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const size = badge ?? `${content.length} chars`;
 
   return (
-    <div
-      className={styles.collapsiblePanel}
-      onClick={() => setExpanded(!expanded)}
-      title={expanded ? "Click to collapse" : "Click to expand"}
-    >
-      <div className={styles.collapsibleHeader}>
+    <div className={styles.collapsiblePanel}>
+      <button
+        type="button"
+        className={styles.collapsibleHeader}
+        aria-label={`${label} ${size}`}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
         <span className={styles.collapsibleLabel}>{icon} {label}</span>
-        <span className={styles.collapsibleSize}>
-          {badge ?? `${content.length} chars`}
-        </span>
-        <span className={styles.collapsibleToggle}>
+        <span className={styles.collapsibleSize}>{size}</span>
+        <span className={styles.collapsibleToggle} aria-hidden="true">
           {expanded ? "▼" : "▶"}
         </span>
-      </div>
+      </button>
       {expanded ? (
-        <pre className={styles.collapsibleFull}>{content}</pre>
+        <pre
+          className={styles.collapsibleFull}
+          ref={(node) => {
+            if (!node) return;
+            // WebKit skips scrollable text in the tab order. Only add a stop
+            // when users need to scroll, including after a resize.
+            const update = () => {
+              if (node.scrollHeight > node.clientHeight) node.tabIndex = 0;
+              else node.removeAttribute("tabindex");
+            };
+            update();
+            const observer = new ResizeObserver(update);
+            observer.observe(node);
+            return () => observer.disconnect();
+          }}
+        >
+          {content}
+        </pre>
       ) : (
         <div className={styles.collapsiblePreview}>
           {content.slice(0, 100)}{content.length > 100 ? "…" : ""}
