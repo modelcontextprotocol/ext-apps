@@ -272,23 +272,35 @@
 
 .collapsiblePanel {
   margin: 0.5rem 0;
-  padding: 0.5rem 0.75rem;
+  padding-bottom: 0.5rem;
   border: 1px solid var(--color-border);
   border-radius: 4px;
   background-color: var(--color-bg-secondary);
   font-size: 0.875rem;
-  cursor: pointer;
-  transition: background-color 0.15s;
-
-  &:hover {
-    background-color: var(--color-bg);
-  }
 }
 
 .collapsibleHeader {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem 0.25rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.15s;
+
+  &:hover {
+    background-color: var(--color-bg);
+  }
+
+  &:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
 }
 
 .collapsibleLabel {
@@ -308,7 +320,7 @@
 }
 
 .collapsiblePreview {
-  margin-top: 0.25rem;
+  margin: 0 0.75rem;
   color: var(--color-text-secondary);
   font-family: monospace;
   font-size: 0.8rem;
@@ -318,7 +330,7 @@
 }
 
 .collapsibleFull {
-  margin: 0.5rem 0 0;
+  margin: 0.25rem 0.75rem 0;
   padding: 0.5rem;
   border-radius: 4px;
   background-color: var(--color-bg);
@@ -329,6 +341,11 @@
   word-break: break-word;
   max-height: 200px;
   overflow: auto;
+
+  &:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
 }
 
 .error {
