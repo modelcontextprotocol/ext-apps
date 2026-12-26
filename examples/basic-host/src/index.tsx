@@ -1,6 +1,6 @@
 import { getToolUiResourceUri, type McpUiDisplayMode, McpUiToolMetaSchema } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { Tool } from "@modelcontextprotocol/client";
-import { Component, type ErrorInfo, type ReactNode, StrictMode, Suspense, use, useEffect, useMemo, useRef, useState } from "react";
+import { Component, type ErrorInfo, type ReactNode, StrictMode, Suspense, use, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { callTool, connectToServer, getInitialDisplayMode, hasAppHtml, initializeApp, loadSandboxProxy, log, newAppBridge, restoreToolCalls, type AppConnection, type ServerInfo, type ToolCallInfo, type ModelContext, type AppMessage } from "./implementation";
 import { addStoredToolCall, removeStoredToolCall, setStoredToolCallResult } from "./storage";
@@ -365,6 +365,7 @@ interface ToolCallInfoPanelProps {
 }
 function ToolCallInfoPanel({ toolCallInfo, isDestroying, onRequestClose, onCloseComplete }: ToolCallInfoPanelProps) {
   const isApp = hasAppHtml(toolCallInfo);
+  const labelId = useId();
 
   // For non-app tool calls, close immediately when isDestroying becomes true
   useEffect(() => {
@@ -382,7 +383,7 @@ function ToolCallInfoPanel({ toolCallInfo, isDestroying, onRequestClose, onClose
     >
       {/* Row 1: Header with server:tool name and close button */}
       <div className={styles.appHeader}>
-        <span>{toolCallInfo.serverInfo.name}:<span className={styles.toolName}>{toolCallInfo.tool.name}</span></span>
+        <span id={labelId}>{toolCallInfo.serverInfo.name}:<span className={styles.toolName}>{toolCallInfo.tool.name}</span></span>
         {onRequestClose && !isDestroying && (
           <button
             className={styles.closeButton}
@@ -402,6 +403,7 @@ function ToolCallInfoPanel({ toolCallInfo, isDestroying, onRequestClose, onClose
         <ErrorBoundary>
           <Suspense fallback="Loading...">
             <AppIFramePanel
+              labelId={labelId}
               toolCallInfo={toolCallInfo}
               isDestroying={isDestroying}
               onRequestClose={onRequestClose}
@@ -460,12 +462,13 @@ function CollapsiblePanel({ icon, label, content, badge, defaultExpanded = false
 
 
 interface AppIFramePanelProps {
+  labelId: string;
   toolCallInfo: Required<ToolCallInfo>;
   isDestroying?: boolean;
   onRequestClose?: () => void;
   onTeardownComplete?: () => void;
 }
-function AppIFramePanel({ toolCallInfo, isDestroying, onRequestClose, onTeardownComplete }: AppIFramePanelProps) {
+function AppIFramePanel({ labelId, toolCallInfo, isDestroying, onRequestClose, onTeardownComplete }: AppIFramePanelProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const appRef = useRef<AppConnection | null>(null);
   const [modelContext, setModelContext] = useState<ModelContext | null>(null);
@@ -582,7 +585,7 @@ function AppIFramePanel({ toolCallInfo, isDestroying, onRequestClose, onTeardown
           <button onClick={exitFullscreen}>Exit fullscreen</button>
         </div>
       )}
-      <iframe ref={iframeRef} />
+      <iframe ref={iframeRef} aria-labelledby={labelId} />
       {messages.length > 0 && (
         <CollapsiblePanel
           icon="💬"
