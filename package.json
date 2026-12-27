@@ -73,7 +73,9 @@
     "prettier:fix": "prettier -u \"**/*.{js,jsx,ts,tsx,mjs,json,md,yml,yaml}\" --write",
     "check:versions": "node scripts/check-versions.mjs",
     "bump": "node scripts/bump-version.mjs",
-    "update-lock:docker": "rm -rf node_modules package-lock.json examples/*/node_modules && docker run --rm --platform linux/amd64 -v $(pwd):/work -w /work -e HOME=/tmp node:latest npm i --registry=https://registry.npmjs.org/ --ignore-scripts && rm -rf node_modules examples/*/node_modules && npm i --registry=https://registry.npmjs.org/"
+    "update-lock:docker": "rm -rf node_modules package-lock.json examples/*/node_modules && docker run --rm --platform linux/amd64 -v $(pwd):/work -w /work -e HOME=/tmp node:latest npm i --registry=https://registry.npmjs.org/ --ignore-scripts && rm -rf node_modules examples/*/node_modules && npm i --registry=https://registry.npmjs.org/",
+    "generate:versioned-schema": "node scripts/generate-versioned-schema.mjs",
+    "check:versioned-schema": "node scripts/generate-versioned-schema.mjs --check && node --test tests/versioned-schema.test.mjs"
   },
   "author": "Olivier Chafik",
   "//interop": "The @modelcontextprotocol/sdk 1.x and ext-apps-v1 devDependencies exist only for src/interop-v1.test.ts, which runs the published 1.7.5 package against this build. The library does not use them.",
@@ -88,6 +90,8 @@
     "@types/node": "20.19.27",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
     "bun": "^1.2.21",
     "caniuse-lite": "1.0.30001763",
     "cheerio": "1.1.2",
@@ -111,6 +115,7 @@
     "typedoc": "^0.28.14",
     "typedoc-github-theme": "^0.4.0",
     "typescript": "^5.9.3",
+    "typescript-json-schema": "0.68.0",
     "zod": "^4.2.0"
   },
   "peerDependencies": {
