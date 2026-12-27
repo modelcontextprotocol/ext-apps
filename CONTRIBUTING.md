@@ -18,6 +18,25 @@ We welcome contributions to the MCP Apps SDK! This document outlines the process
 4. Run `npm test` to verify all tests pass
 5. Submit a pull request
 
+## Versioned Specification Schema
+
+`schema/2026-01-26/schema.ts` is the frozen TypeScript snapshot for the stable
+`specification/2026-01-26/apps.mdx` revision. Its MCP base-protocol imports are
+vendored in `schema/2026-01-26/spec.types.ts` from the core specification's
+2025-11-25 schema at commit `c4c367f9f58296a7053f5c78a52fd02bfbb56a49`, so
+generation is reproducible offline. `schema/2026-01-26/schema.json` is generated
+from those types with the core specification's `typescript-json-schema`
+generator, using JSON Schema 2020-12 and named `$defs` entries.
+
+Do not update a frozen revision for draft-protocol changes. When a new stable
+revision ships, create its `schema/<revision>/` directory, update `revision` in
+`scripts/generate-versioned-schema.mjs`, run `npm run generate:versioned-schema`,
+and commit the generated files. `npm run check:versioned-schema` verifies that
+the artifact is current, compiles as JSON Schema, preserves descriptions, uses
+enums for string unions, covers the specification's protocol methods, and
+validates representative protocol messages; CI runs the same check. The
+published MDX remains normative.
+
 ## Pull Request Guidelines
 
 - Follow the existing code style

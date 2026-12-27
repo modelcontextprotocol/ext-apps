@@ -7,3 +7,6 @@ examples/quickstart/**/*.ts
 **/.build/**
 **/.claude/**
 SKILL.md
+
+# Vendored protocol schemas are kept byte-identical to upstream.
+schema/*/spec.types.ts

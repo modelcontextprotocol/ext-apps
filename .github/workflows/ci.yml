@@ -91,6 +91,9 @@ jobs:
           npm run generate:schemas
           git diff --exit-code src/generated/ || (echo "Generated schemas are out of date. Run 'npm run generate:schemas' and commit." && exit 1)
 
+      - name: Validate the versioned specification schema
+        run: npm run check:versioned-schema
+
       - name: Verify synced snippets are up-to-date
         shell: bash
         run: |

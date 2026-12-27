@@ -1,0 +1,1667 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://modelcontextprotocol.io/ext-apps/2026-01-26/schema.json",
+  "title": "MCP Apps Protocol",
+  "description": "Wire types for the MCP Apps 2026-01-26 revision. Validate a named $defs entry, not the schema container itself.",
+  "$defs": {
+    "McpUiTheme": {
+      "description": "Color theme preference for the host environment.",
+      "enum": ["dark", "light"],
+      "type": "string"
+    },
+    "McpUiDisplayMode": {
+      "description": "Display mode for UI presentation.",
+      "enum": ["fullscreen", "inline", "pip"],
+      "type": "string"
+    },
+    "McpUiStyleVariableKey": {
+      "description": "CSS variable keys available to MCP apps for theming.",
+      "enum": [
+        "--border-radius-full",
+        "--border-radius-lg",
+        "--border-radius-md",
+        "--border-radius-sm",
+        "--border-radius-xl",
+        "--border-radius-xs",
+        "--border-width-regular",
+        "--color-background-danger",
+        "--color-background-disabled",
+        "--color-background-ghost",
+        "--color-background-info",
+        "--color-background-inverse",
+        "--color-background-primary",
+        "--color-background-secondary",
+        "--color-background-success",
+        "--color-background-tertiary",
+        "--color-background-warning",
+        "--color-border-danger",
+        "--color-border-disabled",
+        "--color-border-ghost",
+        "--color-border-info",
+        "--color-border-inverse",
+        "--color-border-primary",
+        "--color-border-secondary",
+        "--color-border-success",
+        "--color-border-tertiary",
+        "--color-border-warning",
+        "--color-ring-danger",
+        "--color-ring-info",
+        "--color-ring-inverse",
+        "--color-ring-primary",
+        "--color-ring-secondary",
+        "--color-ring-success",
+        "--color-ring-warning",
+        "--color-text-danger",
+        "--color-text-disabled",
+        "--color-text-ghost",
+        "--color-text-info",
+        "--color-text-inverse",
+        "--color-text-primary",
+        "--color-text-secondary",
+        "--color-text-success",
+        "--color-text-tertiary",
+        "--color-text-warning",
+        "--font-heading-2xl-line-height",
+        "--font-heading-2xl-size",
+        "--font-heading-3xl-line-height",
+        "--font-heading-3xl-size",
+        "--font-heading-lg-line-height",
+        "--font-heading-lg-size",
+        "--font-heading-md-line-height",
+        "--font-heading-md-size",
+        "--font-heading-sm-line-height",
+        "--font-heading-sm-size",
+        "--font-heading-xl-line-height",
+        "--font-heading-xl-size",
+        "--font-heading-xs-line-height",
+        "--font-heading-xs-size",
+        "--font-mono",
+        "--font-sans",
+        "--font-text-lg-line-height",
+        "--font-text-lg-size",
+        "--font-text-md-line-height",
+        "--font-text-md-size",
+        "--font-text-sm-line-height",
+        "--font-text-sm-size",
+        "--font-text-xs-line-height",
+        "--font-text-xs-size",
+        "--font-weight-bold",
+        "--font-weight-medium",
+        "--font-weight-normal",
+        "--font-weight-semibold",
+        "--shadow-hairline",
+        "--shadow-lg",
+        "--shadow-md",
+        "--shadow-sm"
+      ],
+      "type": "string"
+    },
+    "McpUiStyles": {
+      "description": "Style variables for theming MCP apps.\n\nIndividual style keys are optional - hosts may provide any subset of these values.\nValues are strings containing CSS values (colors, sizes, font stacks, etc.).\n\nNote: This type uses `Record<K, string | undefined>` rather than `Partial<Record<K, string>>`\nfor compatibility with Zod schema generation. Both are functionally equivalent for validation.",
+      "type": "object",
+      "properties": {
+        "--color-background-primary": {
+          "type": "string"
+        },
+        "--color-background-secondary": {
+          "type": "string"
+        },
+        "--color-background-tertiary": {
+          "type": "string"
+        },
+        "--color-background-inverse": {
+          "type": "string"
+        },
+        "--color-background-ghost": {
+          "type": "string"
+        },
+        "--color-background-info": {
+          "type": "string"
+        },
+        "--color-background-danger": {
+          "type": "string"
+        },
+        "--color-background-success": {
+          "type": "string"
+        },
+        "--color-background-warning": {
+          "type": "string"
+        },
+        "--color-background-disabled": {
+          "type": "string"
+        },
+        "--color-text-primary": {
+          "type": "string"
+        },
+        "--color-text-secondary": {
+          "type": "string"
+        },
+        "--color-text-tertiary": {
+          "type": "string"
+        },
+        "--color-text-inverse": {
+          "type": "string"
+        },
+        "--color-text-ghost": {
+          "type": "string"
+        },
+        "--color-text-info": {
+          "type": "string"
+        },
+        "--color-text-danger": {
+          "type": "string"
+        },
+        "--color-text-success": {
+          "type": "string"
+        },
+        "--color-text-warning": {
+          "type": "string"
+        },
+        "--color-text-disabled": {
+          "type": "string"
+        },
+        "--color-border-primary": {
+          "type": "string"
+        },
+        "--color-border-secondary": {
+          "type": "string"
+        },
+        "--color-border-tertiary": {
+          "type": "string"
+        },
+        "--color-border-inverse": {
+          "type": "string"
+        },
+        "--color-border-ghost": {
+          "type": "string"
+        },
+        "--color-border-info": {
+          "type": "string"
+        },
+        "--color-border-danger": {
+          "type": "string"
+        },
+        "--color-border-success": {
+          "type": "string"
+        },
+        "--color-border-warning": {
+          "type": "string"
+        },
+        "--color-border-disabled": {
+          "type": "string"
+        },
+        "--color-ring-primary": {
+          "type": "string"
+        },
+        "--color-ring-secondary": {
+          "type": "string"
+        },
+        "--color-ring-inverse": {
+          "type": "string"
+        },
+        "--color-ring-info": {
+          "type": "string"
+        },
+        "--color-ring-danger": {
+          "type": "string"
+        },
+        "--color-ring-success": {
+          "type": "string"
+        },
+        "--color-ring-warning": {
+          "type": "string"
+        },
+        "--font-sans": {
+          "type": "string"
+        },
+        "--font-mono": {
+          "type": "string"
+        },
+        "--font-weight-normal": {
+          "type": "string"
+        },
+        "--font-weight-medium": {
+          "type": "string"
+        },
+        "--font-weight-semibold": {
+          "type": "string"
+        },
+        "--font-weight-bold": {
+          "type": "string"
+        },
+        "--font-text-xs-size": {
+          "type": "string"
+        },
+        "--font-text-sm-size": {
+          "type": "string"
+        },
+        "--font-text-md-size": {
+          "type": "string"
+        },
+        "--font-text-lg-size": {
+          "type": "string"
+        },
+        "--font-heading-xs-size": {
+          "type": "string"
+        },
+        "--font-heading-sm-size": {
+          "type": "string"
+        },
+        "--font-heading-md-size": {
+          "type": "string"
+        },
+        "--font-heading-lg-size": {
+          "type": "string"
+        },
+        "--font-heading-xl-size": {
+          "type": "string"
+        },
+        "--font-heading-2xl-size": {
+          "type": "string"
+        },
+        "--font-heading-3xl-size": {
+          "type": "string"
+        },
+        "--font-text-xs-line-height": {
+          "type": "string"
+        },
+        "--font-text-sm-line-height": {
+          "type": "string"
+        },
+        "--font-text-md-line-height": {
+          "type": "string"
+        },
+        "--font-text-lg-line-height": {
+          "type": "string"
+        },
+        "--font-heading-xs-line-height": {
+          "type": "string"
+        },
+        "--font-heading-sm-line-height": {
+          "type": "string"
+        },
+        "--font-heading-md-line-height": {
+          "type": "string"
+        },
+        "--font-heading-lg-line-height": {
+          "type": "string"
+        },
+        "--font-heading-xl-line-height": {
+          "type": "string"
+        },
+        "--font-heading-2xl-line-height": {
+          "type": "string"
+        },
+        "--font-heading-3xl-line-height": {
+          "type": "string"
+        },
+        "--border-radius-xs": {
+          "type": "string"
+        },
+        "--border-radius-sm": {
+          "type": "string"
+        },
+        "--border-radius-md": {
+          "type": "string"
+        },
+        "--border-radius-lg": {
+          "type": "string"
+        },
+        "--border-radius-xl": {
+          "type": "string"
+        },
+        "--border-radius-full": {
+          "type": "string"
+        },
+        "--border-width-regular": {
+          "type": "string"
+        },
+        "--shadow-hairline": {
+          "type": "string"
+        },
+        "--shadow-sm": {
+          "type": "string"
+        },
+        "--shadow-md": {
+          "type": "string"
+        },
+        "--shadow-lg": {
+          "type": "string"
+        }
+      }
+    },
+    "McpUiOpenLinkRequest": {
+      "description": "Request to open an external URL in the host's default browser.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/open-link"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "description": "URL to open in the host's browser",
+              "type": "string"
+            }
+          },
+          "required": ["url"]
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiOpenLinkResult": {
+      "description": "Result from opening a URL.",
+      "type": "object",
+      "additionalProperties": {},
+      "properties": {
+        "isError": {
+          "description": "True if the host failed to open the URL (e.g., due to security policy).",
+          "type": "boolean"
+        }
+      }
+    },
+    "McpUiMessageRequest": {
+      "description": "Request to send a message to the host's chat interface.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/message"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "role": {
+              "description": "Message role, currently only \"user\" is supported.",
+              "type": "string",
+              "const": "user"
+            },
+            "content": {
+              "description": "Message content blocks (text, image, etc.).",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ContentBlock"
+              }
+            }
+          },
+          "required": ["content", "role"]
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiMessageResult": {
+      "description": "Result from sending a message.",
+      "type": "object",
+      "additionalProperties": {},
+      "properties": {
+        "isError": {
+          "description": "True if the host rejected or failed to deliver the message.",
+          "type": "boolean"
+        }
+      }
+    },
+    "McpUiSandboxProxyReadyNotification": {
+      "description": "Notification that the sandbox proxy iframe is ready to receive content.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/notifications/sandbox-proxy-ready"
+        },
+        "params": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiSandboxResourceReadyNotification": {
+      "description": "Notification containing HTML resource for the sandbox proxy to load.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/notifications/sandbox-resource-ready"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "html": {
+              "description": "HTML content to load into the inner iframe.",
+              "type": "string"
+            },
+            "sandbox": {
+              "description": "Optional override for the inner iframe's sandbox attribute.",
+              "type": "string"
+            },
+            "csp": {
+              "description": "CSP configuration from resource metadata.",
+              "$ref": "#/$defs/McpUiResourceCsp"
+            },
+            "permissions": {
+              "description": "Sandbox permissions from resource metadata.",
+              "$ref": "#/$defs/McpUiResourcePermissions"
+            }
+          },
+          "required": ["html"]
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiSizeChangedNotification": {
+      "description": "Notification of UI size changes (View -> Host).",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/notifications/size-changed"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "description": "New width in pixels.",
+              "type": "number"
+            },
+            "height": {
+              "description": "New height in pixels.",
+              "type": "number"
+            }
+          }
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiToolInputNotification": {
+      "description": "Notification containing complete tool arguments (Host -> View).",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/notifications/tool-input"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "description": "Complete tool call arguments as key-value pairs.",
+              "$ref": "#/$defs/Record%3Cstring%2Cunknown%3E"
+            }
+          }
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiToolInputPartialNotification": {
+      "description": "Notification containing partial/streaming tool arguments (Host -> View).",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/notifications/tool-input-partial"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "description": "Partial tool call arguments (incomplete, may change).",
+              "$ref": "#/$defs/Record%3Cstring%2Cunknown%3E"
+            }
+          }
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiToolResultNotification": {
+      "description": "Notification containing tool execution result (Host -> View).",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/notifications/tool-result"
+        },
+        "params": {
+          "$ref": "#/$defs/CallToolResult",
+          "description": "Standard MCP tool execution result."
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiToolCancelledNotification": {
+      "description": "Notification that tool execution was cancelled (Host -> View).\nHost MUST send this if tool execution was cancelled for any reason (user action,\nsampling error, classifier intervention, etc.).",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/notifications/tool-cancelled"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "description": "Optional reason for the cancellation (e.g., \"user action\", \"timeout\").",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiHostCss": {
+      "description": "CSS blocks that can be injected by apps.",
+      "type": "object",
+      "properties": {
+        "fonts": {
+          "description": "CSS for font loading (`@font-face` rules or `@import` statements). Apps must apply using {@link applyHostFonts `applyHostFonts`}.",
+          "type": "string"
+        }
+      }
+    },
+    "McpUiHostStyles": {
+      "description": "Style configuration for theming MCP apps.",
+      "type": "object",
+      "properties": {
+        "variables": {
+          "description": "CSS variables for theming the app.",
+          "$ref": "#/$defs/McpUiStyles"
+        },
+        "css": {
+          "description": "CSS blocks that apps can inject.",
+          "$ref": "#/$defs/McpUiHostCss"
+        }
+      }
+    },
+    "McpUiHostContext": {
+      "description": "Rich context about the host environment provided to views.",
+      "type": "object",
+      "additionalProperties": {},
+      "properties": {
+        "toolInfo": {
+          "description": "Metadata of the tool call that instantiated this App.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "JSON-RPC id of the tools/call request.",
+              "type": ["string", "integer"]
+            },
+            "tool": {
+              "$ref": "#/$defs/Tool",
+              "description": "Tool definition including name, inputSchema, etc."
+            }
+          },
+          "required": ["tool"]
+        },
+        "theme": {
+          "description": "Current color theme preference.",
+          "enum": ["dark", "light"],
+          "type": "string"
+        },
+        "styles": {
+          "description": "Style configuration for theming the app.",
+          "$ref": "#/$defs/McpUiHostStyles"
+        },
+        "displayMode": {
+          "description": "How the UI is currently displayed.",
+          "enum": ["fullscreen", "inline", "pip"],
+          "type": "string"
+        },
+        "availableDisplayModes": {
+          "description": "Display modes the host supports.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/McpUiDisplayMode"
+          }
+        },
+        "containerDimensions": {
+          "description": "Container dimensions. Represents the dimensions of the iframe or other\ncontainer holding the app. Specify either width or maxWidth, and either height or maxHeight.",
+          "anyOf": [
+            {
+              "allOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "height": {
+                      "description": "Fixed container height in pixels.",
+                      "type": "number"
+                    }
+                  },
+                  "required": ["height"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "description": "Fixed container width in pixels.",
+                      "type": "number"
+                    }
+                  },
+                  "required": ["width"]
+                }
+              ]
+            },
+            {
+              "allOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "height": {
+                      "description": "Fixed container height in pixels.",
+                      "type": "number"
+                    }
+                  },
+                  "required": ["height"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "maxWidth": {
+                      "description": "Maximum container width in pixels.",
+                      "type": "number"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "allOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "maxHeight": {
+                      "description": "Maximum container height in pixels.",
+                      "type": "number"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "description": "Fixed container width in pixels.",
+                      "type": "number"
+                    }
+                  },
+                  "required": ["width"]
+                }
+              ]
+            },
+            {
+              "allOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "maxHeight": {
+                      "description": "Maximum container height in pixels.",
+                      "type": "number"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "maxWidth": {
+                      "description": "Maximum container width in pixels.",
+                      "type": "number"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "locale": {
+          "description": "User's language and region preference in BCP 47 format.",
+          "type": "string"
+        },
+        "timeZone": {
+          "description": "User's timezone in IANA format.",
+          "type": "string"
+        },
+        "userAgent": {
+          "description": "Host application identifier.",
+          "type": "string"
+        },
+        "platform": {
+          "description": "Platform type for responsive design decisions.",
+          "enum": ["desktop", "mobile", "web"],
+          "type": "string"
+        },
+        "deviceCapabilities": {
+          "description": "Device input capabilities.",
+          "type": "object",
+          "properties": {
+            "touch": {
+              "description": "Whether the device supports touch input.",
+              "type": "boolean"
+            },
+            "hover": {
+              "description": "Whether the device supports hover interactions.",
+              "type": "boolean"
+            }
+          }
+        },
+        "safeAreaInsets": {
+          "description": "Mobile safe area boundaries in pixels.",
+          "type": "object",
+          "properties": {
+            "top": {
+              "description": "Top safe area inset in pixels.",
+              "type": "number"
+            },
+            "right": {
+              "description": "Right safe area inset in pixels.",
+              "type": "number"
+            },
+            "bottom": {
+              "description": "Bottom safe area inset in pixels.",
+              "type": "number"
+            },
+            "left": {
+              "description": "Left safe area inset in pixels.",
+              "type": "number"
+            }
+          },
+          "required": ["bottom", "left", "right", "top"]
+        }
+      }
+    },
+    "McpUiHostContextChangedNotification": {
+      "description": "Notification that host context has changed (Host -> View).",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/notifications/host-context-changed"
+        },
+        "params": {
+          "$ref": "#/$defs/McpUiHostContext",
+          "description": "Partial context update containing only changed fields."
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiUpdateModelContextRequest": {
+      "description": "Request to update the agent's context without requiring a follow-up action (View -> Host).\n\nUnlike `notifications/message` which is for debugging/logging, this request is intended\nto update the Host's model context. Each request overwrites the previous context sent by the View.\nUnlike messages, context updates do not trigger follow-ups.\n\nThe host will typically defer sending the context to the model until the next user message\n(including `ui/message`), and will only send the last update received.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/update-model-context"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "description": "Context content blocks (text, image, etc.).",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ContentBlock"
+              }
+            },
+            "structuredContent": {
+              "description": "Structured content for machine-readable context data.",
+              "$ref": "#/$defs/Record%3Cstring%2Cunknown%3E"
+            }
+          }
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiResourceTeardownRequest": {
+      "description": "Request for graceful shutdown of the View (Host -> View).",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/resource-teardown"
+        },
+        "params": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiResourceTeardownResult": {
+      "description": "Result from graceful shutdown request.",
+      "type": "object",
+      "additionalProperties": {}
+    },
+    "McpUiSupportedContentBlockModalities": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "description": "Host supports text content blocks.",
+          "type": "object",
+          "properties": {}
+        },
+        "image": {
+          "description": "Host supports image content blocks.",
+          "type": "object",
+          "properties": {}
+        },
+        "audio": {
+          "description": "Host supports audio content blocks.",
+          "type": "object",
+          "properties": {}
+        },
+        "resource": {
+          "description": "Host supports resource content blocks.",
+          "type": "object",
+          "properties": {}
+        },
+        "resourceLink": {
+          "description": "Host supports resource link content blocks.",
+          "type": "object",
+          "properties": {}
+        },
+        "structuredContent": {
+          "description": "Host supports structured content.",
+          "type": "object",
+          "properties": {}
+        }
+      }
+    },
+    "McpUiHostCapabilities": {
+      "description": "Capabilities supported by the host application.",
+      "type": "object",
+      "properties": {
+        "experimental": {
+          "description": "Experimental features (structure TBD).",
+          "type": "object",
+          "properties": {}
+        },
+        "openLinks": {
+          "description": "Host supports opening external URLs.",
+          "type": "object",
+          "properties": {}
+        },
+        "serverTools": {
+          "description": "Host can proxy tool calls to the MCP server.",
+          "type": "object",
+          "properties": {
+            "listChanged": {
+              "description": "Host supports tools/list_changed notifications.",
+              "type": "boolean"
+            }
+          }
+        },
+        "serverResources": {
+          "description": "Host can proxy resource reads to the MCP server.",
+          "type": "object",
+          "properties": {
+            "listChanged": {
+              "description": "Host supports resources/list_changed notifications.",
+              "type": "boolean"
+            }
+          }
+        },
+        "logging": {
+          "description": "Host accepts log messages.",
+          "type": "object",
+          "properties": {}
+        },
+        "sandbox": {
+          "description": "Sandbox configuration applied by the host.",
+          "type": "object",
+          "properties": {
+            "permissions": {
+              "description": "Permissions granted by the host (camera, microphone, geolocation).",
+              "$ref": "#/$defs/McpUiResourcePermissions"
+            },
+            "csp": {
+              "description": "CSP domains approved by the host.",
+              "$ref": "#/$defs/McpUiResourceCsp"
+            }
+          }
+        },
+        "updateModelContext": {
+          "description": "Host accepts context updates (ui/update-model-context) to be included in the model's context for future turns.",
+          "$ref": "#/$defs/McpUiSupportedContentBlockModalities"
+        },
+        "message": {
+          "description": "Host supports receiving content messages (ui/message) from the view.",
+          "$ref": "#/$defs/McpUiSupportedContentBlockModalities"
+        }
+      }
+    },
+    "McpUiAppCapabilities": {
+      "description": "Capabilities provided by the View ({@link app !App `App`}).",
+      "type": "object",
+      "properties": {
+        "experimental": {
+          "description": "Experimental features (structure TBD).",
+          "type": "object",
+          "properties": {}
+        },
+        "tools": {
+          "description": "App exposes MCP-style tools that the host can call.",
+          "type": "object",
+          "properties": {
+            "listChanged": {
+              "description": "App supports tools/list_changed notifications.",
+              "type": "boolean"
+            }
+          }
+        },
+        "availableDisplayModes": {
+          "description": "Display modes the app supports.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/McpUiDisplayMode"
+          }
+        }
+      }
+    },
+    "McpUiInitializeRequest": {
+      "description": "Initialization request sent from View to Host.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/initialize"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "appInfo": {
+              "$ref": "#/$defs/Implementation",
+              "description": "App identification (name and version)."
+            },
+            "appCapabilities": {
+              "$ref": "#/$defs/McpUiAppCapabilities",
+              "description": "Features and capabilities this app provides."
+            },
+            "protocolVersion": {
+              "description": "Protocol version this app supports.",
+              "type": "string"
+            }
+          },
+          "required": ["appCapabilities", "appInfo", "protocolVersion"]
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiInitializeResult": {
+      "description": "Initialization result returned from Host to View.",
+      "type": "object",
+      "additionalProperties": {},
+      "properties": {
+        "protocolVersion": {
+          "description": "Negotiated protocol version string (e.g., \"2025-11-21\").",
+          "type": "string"
+        },
+        "hostInfo": {
+          "$ref": "#/$defs/Implementation",
+          "description": "Host application identification and version."
+        },
+        "hostCapabilities": {
+          "$ref": "#/$defs/McpUiHostCapabilities",
+          "description": "Features and capabilities provided by the host."
+        },
+        "hostContext": {
+          "$ref": "#/$defs/McpUiHostContext",
+          "description": "Rich context about the host environment."
+        }
+      },
+      "required": [
+        "hostCapabilities",
+        "hostContext",
+        "hostInfo",
+        "protocolVersion"
+      ]
+    },
+    "McpUiInitializedNotification": {
+      "description": "Notification that View has completed initialization (View -> Host).",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/notifications/initialized"
+        },
+        "params": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": ["method"]
+    },
+    "McpUiResourceCsp": {
+      "description": "Content Security Policy configuration for UI resources.",
+      "type": "object",
+      "properties": {
+        "connectDomains": {
+          "description": "Origins for network requests (fetch/XHR/WebSocket).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "resourceDomains": {
+          "description": "Origins for static resources (scripts, images, styles, fonts).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "frameDomains": {
+          "description": "Origins for nested iframes (frame-src directive).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "baseUriDomains": {
+          "description": "Allowed base URIs for the document (base-uri directive).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "McpUiResourcePermissions": {
+      "description": "Sandbox permissions requested by the UI resource.\nHosts MAY honor these by setting appropriate iframe `allow` attributes.\nApps SHOULD NOT assume permissions are granted; use JS feature detection as fallback.",
+      "type": "object",
+      "properties": {
+        "camera": {
+          "description": "Request camera access (Permission Policy `camera` feature).",
+          "type": "object",
+          "properties": {}
+        },
+        "microphone": {
+          "description": "Request microphone access (Permission Policy `microphone` feature).",
+          "type": "object",
+          "properties": {}
+        },
+        "geolocation": {
+          "description": "Request geolocation access (Permission Policy `geolocation` feature).",
+          "type": "object",
+          "properties": {}
+        },
+        "clipboardWrite": {
+          "description": "Request clipboard write access (Permission Policy `clipboard-write` feature).",
+          "type": "object",
+          "properties": {}
+        }
+      }
+    },
+    "McpUiResourceMeta": {
+      "description": "UI Resource metadata for security and rendering configuration.",
+      "type": "object",
+      "properties": {
+        "csp": {
+          "description": "Content Security Policy configuration.",
+          "$ref": "#/$defs/McpUiResourceCsp"
+        },
+        "permissions": {
+          "description": "Sandbox permissions requested by the UI.",
+          "$ref": "#/$defs/McpUiResourcePermissions"
+        },
+        "domain": {
+          "description": "Dedicated origin for view sandbox.",
+          "type": "string"
+        },
+        "prefersBorder": {
+          "description": "Visual boundary preference - true if UI prefers a visible border.",
+          "type": "boolean"
+        }
+      }
+    },
+    "McpUiRequestDisplayModeRequest": {
+      "description": "Request to change the display mode of the UI.\nThe host will respond with the actual display mode that was set,\nwhich may differ from the requested mode if not supported.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "const": "ui/request-display-mode"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/McpUiDisplayMode",
+              "description": "The display mode being requested."
+            }
+          },
+          "required": ["mode"]
+        }
+      },
+      "required": ["method", "params"]
+    },
+    "McpUiRequestDisplayModeResult": {
+      "description": "Result from requesting a display mode change.",
+      "type": "object",
+      "additionalProperties": {},
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/McpUiDisplayMode",
+          "description": "The display mode that was actually set. May differ from requested if not supported."
+        }
+      },
+      "required": ["mode"]
+    },
+    "McpUiToolVisibility": {
+      "description": "Tool visibility scope - who can access the tool.",
+      "enum": ["app", "model"],
+      "type": "string"
+    },
+    "McpUiToolMeta": {
+      "description": "UI-related metadata for tools.",
+      "type": "object",
+      "properties": {
+        "resourceUri": {
+          "description": "URI of the UI resource to display for this tool, if any.\nThis is converted to `_meta[\"ui/resourceUri\"]`.",
+          "type": "string"
+        },
+        "visibility": {
+          "description": "Who can access this tool. Default: [\"model\", \"app\"]\n- \"model\": Tool visible to and callable by the agent\n- \"app\": Tool callable by the app from this server only",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/McpUiToolVisibility"
+          }
+        }
+      }
+    },
+    "McpUiClientCapabilities": {
+      "description": "MCP Apps capability settings advertised by clients to servers.\n\nClients advertise these capabilities via the `extensions` field in their\ncapabilities during MCP initialization. Servers can check for MCP Apps\nsupport using {@link server-helpers !getUiCapability}.",
+      "type": "object",
+      "properties": {
+        "mimeTypes": {
+          "description": "Array of supported MIME types for UI resources.\nMust include `\"text/html;profile=mcp-app\"` for MCP Apps support.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ContentBlock": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TextContent"
+        },
+        {
+          "$ref": "#/$defs/ImageContent"
+        },
+        {
+          "$ref": "#/$defs/AudioContent"
+        },
+        {
+          "$ref": "#/$defs/ResourceLink"
+        },
+        {
+          "$ref": "#/$defs/EmbeddedResource"
+        }
+      ]
+    },
+    "TextContent": {
+      "description": "Text provided to or from an LLM.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "text"
+        },
+        "text": {
+          "description": "The text content of the message.",
+          "type": "string"
+        },
+        "annotations": {
+          "description": "Optional annotations for the client.",
+          "$ref": "#/$defs/Annotations"
+        },
+        "_meta": {
+          "description": "See [General fields: `_meta`](/specification/2025-11-25/basic/index#meta) for notes on `_meta` usage.",
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["text", "type"]
+    },
+    "Annotations": {
+      "description": "Optional annotations for the client. The client can use annotations to inform how objects are used or displayed",
+      "type": "object",
+      "properties": {
+        "audience": {
+          "description": "Describes who the intended audience of this object or data is.\n\nIt can include multiple entries to indicate content useful for multiple audiences (e.g., `[\"user\", \"assistant\"]`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Role"
+          }
+        },
+        "priority": {
+          "description": "Describes how important this data is for operating the server.\n\nA value of 1 means \"most important,\" and indicates that the data is\neffectively required, while 0 means \"least important,\" and indicates that\nthe data is entirely optional.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "lastModified": {
+          "description": "The moment the resource was last modified, as an ISO 8601 formatted string.\n\nShould be an ISO 8601 formatted string (e.g., \"2025-01-12T15:00:58Z\").\n\nExamples: last activity timestamp in an open file, timestamp when the resource\nwas attached, etc.",
+          "type": "string"
+        }
+      }
+    },
+    "Role": {
+      "description": "The sender or recipient of messages and data in a conversation.",
+      "enum": ["assistant", "user"],
+      "type": "string"
+    },
+    "ImageContent": {
+      "description": "An image provided to or from an LLM.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "image"
+        },
+        "data": {
+          "description": "The base64-encoded image data.",
+          "format": "byte",
+          "type": "string"
+        },
+        "mimeType": {
+          "description": "The MIME type of the image. Different providers may support different image types.",
+          "type": "string"
+        },
+        "annotations": {
+          "description": "Optional annotations for the client.",
+          "$ref": "#/$defs/Annotations"
+        },
+        "_meta": {
+          "description": "See [General fields: `_meta`](/specification/2025-11-25/basic/index#meta) for notes on `_meta` usage.",
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["data", "mimeType", "type"]
+    },
+    "AudioContent": {
+      "description": "Audio provided to or from an LLM.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "audio"
+        },
+        "data": {
+          "description": "The base64-encoded audio data.",
+          "format": "byte",
+          "type": "string"
+        },
+        "mimeType": {
+          "description": "The MIME type of the audio. Different providers may support different audio types.",
+          "type": "string"
+        },
+        "annotations": {
+          "description": "Optional annotations for the client.",
+          "$ref": "#/$defs/Annotations"
+        },
+        "_meta": {
+          "description": "See [General fields: `_meta`](/specification/2025-11-25/basic/index#meta) for notes on `_meta` usage.",
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["data", "mimeType", "type"]
+    },
+    "ResourceLink": {
+      "description": "A resource that the server is capable of reading, included in a prompt or tool call result.\n\nNote: resource links returned by tools are not guaranteed to appear in the results of `resources/list` requests.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "resource_link"
+        },
+        "uri": {
+          "description": "The URI of this resource.",
+          "format": "uri",
+          "type": "string"
+        },
+        "description": {
+          "description": "A description of what this resource represents.\n\nThis can be used by clients to improve the LLM's understanding of available resources. It can be thought of like a \"hint\" to the model.",
+          "type": "string"
+        },
+        "mimeType": {
+          "description": "The MIME type of this resource, if known.",
+          "type": "string"
+        },
+        "annotations": {
+          "description": "Optional annotations for the client.",
+          "$ref": "#/$defs/Annotations"
+        },
+        "size": {
+          "description": "The size of the raw resource content, in bytes (i.e., before base64 encoding or any tokenization), if known.\n\nThis can be used by Hosts to display file sizes and estimate context window usage.",
+          "type": "integer"
+        },
+        "_meta": {
+          "description": "See [General fields: `_meta`](/specification/2025-11-25/basic/index#meta) for notes on `_meta` usage.",
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "name": {
+          "description": "Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).",
+          "type": "string"
+        },
+        "title": {
+          "description": "Intended for UI and end-user contexts — optimized to be human-readable and easily understood,\neven by those unfamiliar with domain-specific terminology.\n\nIf not provided, the name should be used for display (except for Tool,\nwhere `annotations.title` should be given precedence over using `name`,\nif present).",
+          "type": "string"
+        },
+        "icons": {
+          "description": "Optional set of sized icons that the client can display in a user interface.\n\nClients that support rendering icons MUST support at least the following MIME types:\n- `image/png` - PNG images (safe, universal compatibility)\n- `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)\n\nClients that support rendering icons SHOULD also support:\n- `image/svg+xml` - SVG images (scalable but requires security precautions)\n- `image/webp` - WebP images (modern, efficient format)",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Icon"
+          }
+        }
+      },
+      "required": ["name", "type", "uri"]
+    },
+    "Icon": {
+      "description": "An optionally-sized icon that can be displayed in a user interface.",
+      "type": "object",
+      "properties": {
+        "src": {
+          "description": "A standard URI pointing to an icon resource. May be an HTTP/HTTPS URL or a\n`data:` URI with Base64-encoded image data.\n\nConsumers SHOULD takes steps to ensure URLs serving icons are from the\nsame domain as the client/server or a trusted domain.\n\nConsumers SHOULD take appropriate precautions when consuming SVGs as they can contain\nexecutable JavaScript.",
+          "format": "uri",
+          "type": "string"
+        },
+        "mimeType": {
+          "description": "Optional MIME type override if the source MIME type is missing or generic.\nFor example: `\"image/png\"`, `\"image/jpeg\"`, or `\"image/svg+xml\"`.",
+          "type": "string"
+        },
+        "sizes": {
+          "description": "Optional array of strings that specify sizes at which the icon can be used.\nEach string should be in WxH format (e.g., `\"48x48\"`, `\"96x96\"`) or `\"any\"` for scalable formats like SVG.\n\nIf not provided, the client should assume that the icon can be used at any size.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "theme": {
+          "description": "Optional specifier for the theme this icon is designed for. `light` indicates\nthe icon is designed to be used with a light background, and `dark` indicates\nthe icon is designed to be used with a dark background.\n\nIf not provided, the client should assume the icon can be used with any theme.",
+          "enum": ["dark", "light"],
+          "type": "string"
+        }
+      },
+      "required": ["src"]
+    },
+    "EmbeddedResource": {
+      "description": "The contents of a resource, embedded into a prompt or tool call result.\n\nIt is up to the client how best to render embedded resources for the benefit\nof the LLM and/or the user.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "resource"
+        },
+        "resource": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextResourceContents"
+            },
+            {
+              "$ref": "#/$defs/BlobResourceContents"
+            }
+          ]
+        },
+        "annotations": {
+          "description": "Optional annotations for the client.",
+          "$ref": "#/$defs/Annotations"
+        },
+        "_meta": {
+          "description": "See [General fields: `_meta`](/specification/2025-11-25/basic/index#meta) for notes on `_meta` usage.",
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["resource", "type"]
+    },
+    "TextResourceContents": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "description": "The text of the item. This must only be set if the item can actually be represented as text (not binary data).",
+          "type": "string"
+        },
+        "uri": {
+          "description": "The URI of this resource.",
+          "format": "uri",
+          "type": "string"
+        },
+        "mimeType": {
+          "description": "The MIME type of this resource, if known.",
+          "type": "string"
+        },
+        "_meta": {
+          "description": "See [General fields: `_meta`](/specification/2025-11-25/basic/index#meta) for notes on `_meta` usage.",
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["text", "uri"]
+    },
+    "BlobResourceContents": {
+      "type": "object",
+      "properties": {
+        "blob": {
+          "description": "A base64-encoded string representing the binary data of the item.",
+          "format": "byte",
+          "type": "string"
+        },
+        "uri": {
+          "description": "The URI of this resource.",
+          "format": "uri",
+          "type": "string"
+        },
+        "mimeType": {
+          "description": "The MIME type of this resource, if known.",
+          "type": "string"
+        },
+        "_meta": {
+          "description": "See [General fields: `_meta`](/specification/2025-11-25/basic/index#meta) for notes on `_meta` usage.",
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["blob", "uri"]
+    },
+    "Record<string,unknown>": {
+      "type": "object"
+    },
+    "CallToolResult": {
+      "description": "The server's response to a tool call.",
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "A list of content objects that represent the unstructured result of the tool call.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentBlock"
+          }
+        },
+        "structuredContent": {
+          "description": "An optional JSON object that represents the structured result of the tool call.",
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "isError": {
+          "description": "Whether the tool call ended in an error.\n\nIf not set, this is assumed to be false (the call was successful).\n\nAny errors that originate from the tool SHOULD be reported inside the result\nobject, with `isError` set to true, _not_ as an MCP protocol-level error\nresponse. Otherwise, the LLM would not be able to see that an error occurred\nand self-correct.\n\nHowever, any errors in _finding_ the tool, an error indicating that the\nserver does not support tool calls, or any other exceptional conditions,\nshould be reported as an MCP error response.",
+          "type": "boolean"
+        },
+        "_meta": {
+          "description": "See [General fields: `_meta`](/specification/2025-11-25/basic/index#meta) for notes on `_meta` usage.",
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["content"]
+    },
+    "Tool": {
+      "description": "Definition for a tool the client can call.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "description": "A human-readable description of the tool.\n\nThis can be used by clients to improve the LLM's understanding of available tools. It can be thought of like a \"hint\" to the model.",
+          "type": "string"
+        },
+        "inputSchema": {
+          "description": "A JSON Schema object defining the expected parameters for the tool.",
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "object"
+            },
+            "properties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            },
+            "required": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["type"]
+        },
+        "execution": {
+          "description": "Execution-related properties for this tool.",
+          "$ref": "#/$defs/ToolExecution"
+        },
+        "outputSchema": {
+          "description": "An optional JSON Schema object defining the structure of the tool's output returned in\nthe structuredContent field of a CallToolResult.\n\nDefaults to JSON Schema 2020-12 when no explicit $schema is provided.\nCurrently restricted to type: \"object\" at the root level.",
+          "type": "object",
+          "properties": {
+            "$schema": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "object"
+            },
+            "properties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            },
+            "required": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["type"]
+        },
+        "annotations": {
+          "description": "Optional additional tool information.\n\nDisplay name precedence order is: title, annotations.title, then name.",
+          "$ref": "#/$defs/ToolAnnotations"
+        },
+        "_meta": {
+          "description": "See [General fields: `_meta`](/specification/2025-11-25/basic/index#meta) for notes on `_meta` usage.",
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "name": {
+          "description": "Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).",
+          "type": "string"
+        },
+        "title": {
+          "description": "Intended for UI and end-user contexts — optimized to be human-readable and easily understood,\neven by those unfamiliar with domain-specific terminology.\n\nIf not provided, the name should be used for display (except for Tool,\nwhere `annotations.title` should be given precedence over using `name`,\nif present).",
+          "type": "string"
+        },
+        "icons": {
+          "description": "Optional set of sized icons that the client can display in a user interface.\n\nClients that support rendering icons MUST support at least the following MIME types:\n- `image/png` - PNG images (safe, universal compatibility)\n- `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)\n\nClients that support rendering icons SHOULD also support:\n- `image/svg+xml` - SVG images (scalable but requires security precautions)\n- `image/webp` - WebP images (modern, efficient format)",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Icon"
+          }
+        }
+      },
+      "required": ["inputSchema", "name"]
+    },
+    "ToolExecution": {
+      "description": "Execution-related properties for a tool.",
+      "type": "object",
+      "properties": {
+        "taskSupport": {
+          "description": "Indicates whether this tool supports task-augmented execution.\nThis allows clients to handle long-running operations through polling\nthe task system.\n\n- \"forbidden\": Tool does not support task-augmented execution (default when absent)\n- \"optional\": Tool may support task-augmented execution\n- \"required\": Tool requires task-augmented execution\n\nDefault: \"forbidden\"",
+          "enum": ["forbidden", "optional", "required"],
+          "type": "string"
+        }
+      }
+    },
+    "ToolAnnotations": {
+      "description": "Additional properties describing a Tool to clients.\n\nNOTE: all properties in ToolAnnotations are **hints**.\nThey are not guaranteed to provide a faithful description of\ntool behavior (including descriptive properties like `title`).\n\nClients should never make tool use decisions based on ToolAnnotations\nreceived from untrusted servers.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "description": "A human-readable title for the tool.",
+          "type": "string"
+        },
+        "readOnlyHint": {
+          "description": "If true, the tool does not modify its environment.\n\nDefault: false",
+          "type": "boolean"
+        },
+        "destructiveHint": {
+          "description": "If true, the tool may perform destructive updates to its environment.\nIf false, the tool performs only additive updates.\n\n(This property is meaningful only when `readOnlyHint == false`)\n\nDefault: true",
+          "type": "boolean"
+        },
+        "idempotentHint": {
+          "description": "If true, calling the tool repeatedly with the same arguments\nwill have no additional effect on its environment.\n\n(This property is meaningful only when `readOnlyHint == false`)\n\nDefault: false",
+          "type": "boolean"
+        },
+        "openWorldHint": {
+          "description": "If true, this tool may interact with an \"open world\" of external\nentities. If false, the tool's domain of interaction is closed.\nFor example, the world of a web search tool is open, whereas that\nof a memory tool is not.\n\nDefault: true",
+          "type": "boolean"
+        }
+      }
+    },
+    "Implementation": {
+      "description": "Describes the MCP implementation.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "description": {
+          "description": "An optional human-readable description of what this implementation does.\n\nThis can be used by clients or servers to provide context about their purpose\nand capabilities. For example, a server might describe the types of resources\nor tools it provides, while a client might describe its intended use case.",
+          "type": "string"
+        },
+        "websiteUrl": {
+          "description": "An optional URL of the website for this implementation.",
+          "format": "uri",
+          "type": "string"
+        },
+        "name": {
+          "description": "Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).",
+          "type": "string"
+        },
+        "title": {
+          "description": "Intended for UI and end-user contexts — optimized to be human-readable and easily understood,\neven by those unfamiliar with domain-specific terminology.\n\nIf not provided, the name should be used for display (except for Tool,\nwhere `annotations.title` should be given precedence over using `name`,\nif present).",
+          "type": "string"
+        },
+        "icons": {
+          "description": "Optional set of sized icons that the client can display in a user interface.\n\nClients that support rendering icons MUST support at least the following MIME types:\n- `image/png` - PNG images (safe, universal compatibility)\n- `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)\n\nClients that support rendering icons SHOULD also support:\n- `image/svg+xml` - SVG images (scalable but requires security precautions)\n- `image/webp` - WebP images (modern, efficient format)",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Icon"
+          }
+        }
+      },
+      "required": ["name", "version"]
+    }
+  }
+}
