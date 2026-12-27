@@ -6,7 +6,8 @@ export function formatCurrency(value: number): string {
   const absValue = Math.abs(value);
   const sign = value < 0 ? "-" : "";
 
-  if (absValue >= 1_000_000) {
+  // $999,500 and up rounds to $1M, not $1000K
+  if (absValue >= 999_500) {
     const formatted = (absValue / 1_000_000).toFixed(
       absValue >= 10_000_000 ? 1 : 2,
     );
@@ -17,7 +18,8 @@ export function formatCurrency(value: number): string {
 
   if (absValue >= 1_000) {
     const formatted = (absValue / 1_000).toFixed(absValue >= 100_000 ? 0 : 1);
-    const cleaned = formatted.replace(/\.?0+$/, "");
+    // From $100K up there are no decimals, so only drop ".0", not every zero
+    const cleaned = formatted.replace(/\.0$/, "");
     return `${sign}$${cleaned}K`;
   }
 
