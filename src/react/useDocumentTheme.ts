@@ -48,9 +48,8 @@ export function useDocumentTheme(): McpUiTheme {
   const [theme, setTheme] = useState<McpUiTheme>(getDocumentTheme);
 
   useEffect(() => {
-    const observer = new MutationObserver(() => {
-      setTheme(getDocumentTheme());
-    });
+    const updateTheme = () => setTheme(getDocumentTheme());
+    const observer = new MutationObserver(updateTheme);
 
     observer.observe(document.documentElement, {
       attributes: true,
@@ -59,6 +58,9 @@ export function useDocumentTheme(): McpUiTheme {
       childList: false,
       subtree: false,
     });
+
+    // An earlier effect, such as useHostStyles, may have changed the theme since render.
+    updateTheme();
 
     return () => observer.disconnect();
   }, []);
