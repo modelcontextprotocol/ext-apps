@@ -4,15 +4,19 @@ import {
   registerAppResource,
   RESOURCE_URI_META_KEY,
   RESOURCE_MIME_TYPE,
+  getToolCallInitiator,
   getUiCapability,
   EXTENSION_ID,
 } from "./index.js";
+import { McpUiToolCallMetaSchema } from "../types.js";
+import schema from "../generated/schema.json" with { type: "json" };
 import {
   InMemoryTransport,
   McpServer as RealMcpServer,
   type McpServer,
 } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { z } from "zod/v4";
 
 describe("registerAppTool", () => {
@@ -438,6 +442,22 @@ describe("registerAppResource", () => {
     expect(callback).toHaveBeenCalledTimes(1);
     expect(result).toEqual(expectedResult);
   });
+});
+
+it("defaults missing and unrecognized tool call initiators to model", () => {
+  const validate = new AjvJsonSchemaValidator().getValidator(
+    schema.$defs.McpUiToolCallMeta,
+  );
+  expect(getToolCallInitiator(undefined)).toBe("model");
+  for (const { ui, expected } of [
+    { ui: {}, expected: "model" },
+    { ui: { initiator: "future" }, expected: "model" },
+    { ui: { initiator: "app" }, expected: "app" },
+  ] as const) {
+    expect(validate(ui).valid).toBe(true);
+    expect(getToolCallInitiator({ [EXTENSION_ID]: ui })).toBe(expected);
+    expect(McpUiToolCallMetaSchema.parse(ui).initiator).toBe(expected);
+  }
 });
 
 describe("getUiCapability", () => {

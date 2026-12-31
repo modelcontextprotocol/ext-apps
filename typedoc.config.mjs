@@ -57,7 +57,8 @@ const config = {
       "SdkErrorCode.UnsupportedResultType": BASE_SDK_DOCS,
     },
   },
-  blockTags: [...OptionDefaults.blockTags, "@description"],
+  blockTags: [...OptionDefaults.blockTags, "@description", "@schema"],
+  excludeTags: [...OptionDefaults.excludeTags, "@schema"],
   jsDocCompatibility: {
     exampleTag: false,
   },

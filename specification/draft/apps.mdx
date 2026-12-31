@@ -720,6 +720,31 @@ Note that `tools/call` and `tools/list` flow **bidirectionally**:
 - `ui/initialize` → `ui/notifications/initialized` - MCP-like handshake (replaces custom iframe-ready pattern in MCP-UI)
 - `ping` - Connection health check
 
+#### View-initiated server tool calls
+
+When forwarding a View's `tools/call` request to a Server, the Host MUST set `params._meta["io.modelcontextprotocol/ui"].initiator` to `"app"`, overwriting any value supplied by the View. The View SHOULD omit this field. The Host MUST NOT mark calls initiated by the model, agent, or Host as `"app"`.
+
+For example, when a View requests a refresh, the Host sends the following request to the Server:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "refresh_dashboard",
+    "arguments": { "accountId": "123" },
+    "_meta": {
+      "io.modelcontextprotocol/ui": { "initiator": "app" }
+    }
+  }
+}
+```
+
+Downstream proxies and gateways SHOULD preserve the assertion. The Server MUST accept any string for `initiator` and default to `"model"` when the value is absent or unrecognized, including when the request omits the entire metadata entry.
+
+The assertion describes a single invocation. The Host MUST still enforce the tool's `_meta.ui.visibility`. The assertion alone provides no authentication and MUST NOT be used to grant access.
+
 ### App Capabilities in `ui/initialize`
 
 When the View sends an `ui/initialize` request to the Host, it MUST include its capabilities in the `appCapabilities` field:

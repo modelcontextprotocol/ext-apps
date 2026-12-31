@@ -121,6 +121,7 @@ export {
   type McpUiEntrypoint,
   type McpUiGlobalEntrypoint,
   type McpUiThreadEntrypoint,
+  type McpUiToolCallMeta,
   type McpUiToolMeta,
   type McpUiClientCapabilities,
 } from "./spec.types.js";
@@ -167,6 +168,7 @@ export {
   McpUiEntrypointSchema,
   McpUiGlobalEntrypointSchema,
   McpUiThreadEntrypointSchema,
+  McpUiToolCallMetaSchema,
   McpUiToolMetaSchema,
 } from "./generated/schema.js";
 

@@ -5496,6 +5496,18 @@
       "required": ["type"],
       "additionalProperties": false
     },
+    "McpUiToolCallMeta": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "initiator": {
+          "default": "model",
+          "description": "The Host sends \"app\" for View-initiated calls. Servers accept any string\nand default missing or unrecognized values to \"model\".",
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
+    },
     "McpUiToolCancelledNotification": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

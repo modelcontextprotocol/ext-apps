@@ -13,6 +13,7 @@ import { LATEST_PROTOCOL_VERSION } from "./types.js";
 import {
   AppBridge,
   buildAllowAttribute,
+  EXTENSION_ID,
   getPreferredDisplayMode,
   getViewDisplayModes,
   getToolUiResourceUri,
@@ -2304,12 +2305,13 @@ describe("App <-> AppBridge integration", () => {
       expect(hostInfo).toEqual(testHostInfo);
     });
 
-    it("oncalltool setter registers handler for tools/call requests", async () => {
+    it("oncalltool adds the app initiator and preserves other metadata", async () => {
       const toolCall = { name: "test-tool", arguments: { arg: "value" } };
       const resultContent = [{ type: "text" as const, text: "result" }];
       const receivedCalls: unknown[] = [];
 
-      bridge.oncalltool = async (params) => {
+      bridge.oncalltool = async (params, extra) => {
+        expect(extra.mcpReq._meta).toEqual(params._meta);
         receivedCalls.push(params);
         return { content: resultContent };
       };
@@ -2317,11 +2319,22 @@ describe("App <-> AppBridge integration", () => {
       await bridge.connect(bridgeTransport);
       await app.connect(appTransport);
 
-      // App calls a tool via callServerTool
-      const result = await app.callServerTool(toolCall);
+      const result = await app.callServerTool({
+        ...toolCall,
+        _meta: {
+          "example.com/trace": "abc",
+          [EXTENSION_ID]: { other: 42 },
+        },
+      });
 
       expect(receivedCalls).toHaveLength(1);
-      expect(receivedCalls[0]).toMatchObject(toolCall);
+      expect(receivedCalls[0]).toMatchObject({
+        ...toolCall,
+        _meta: {
+          "example.com/trace": "abc",
+          [EXTENSION_ID]: { initiator: "app", other: 42 },
+        },
+      });
       expect(result.content).toEqual(resultContent);
     });
 
