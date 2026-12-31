@@ -8,7 +8,7 @@ import {
 import { Server, type ServerCapabilities } from "@modelcontextprotocol/server";
 import { z } from "zod/v4";
 
-import { App } from "./app.js";
+import { App, getToolResultAgeMs } from "./app.js";
 import { LATEST_PROTOCOL_VERSION } from "./types.js";
 import {
   AppBridge,
@@ -252,6 +252,81 @@ describe("App <-> AppBridge integration", () => {
       expect(receivedResults[0]).toEqual({
         content: [{ type: "text", text: "Weather: Sunny" }],
       });
+    });
+
+    describe("tool result age", () => {
+      const UI = "io.modelcontextprotocol/ui";
+      const content = [{ type: "text" as const, text: "Weather: Sunny" }];
+      type ToolResult = Parameters<AppBridge["sendToolResult"]>[0];
+      let received: ToolResult[];
+
+      beforeEach(async () => {
+        received = [];
+        app.addEventListener("toolresult", (params) => {
+          received.push(params);
+        });
+        await app.connect(appTransport);
+      });
+
+      it("reaches the View and keeps the server's other metadata", async () => {
+        const result: ToolResult = {
+          content,
+          _meta: { "example.com/trace": "abc", [UI]: { other: 42 } },
+        };
+        await bridge.sendToolResult(result, { resultAgeMs: 86400000 });
+
+        expect(received).toEqual([
+          {
+            content,
+            _meta: {
+              "example.com/trace": "abc",
+              [UI]: { other: 42, resultAgeMs: 86400000 },
+            },
+          },
+        ]);
+        expect(getToolResultAgeMs(received[0])).toBe(86400000);
+        // The host may keep the result and send it again later
+        expect(result._meta).toEqual({
+          "example.com/trace": "abc",
+          [UI]: { other: 42 },
+        });
+      });
+
+      it("is 0, not missing, for a live result", async () => {
+        await bridge.sendToolResult({ content }, { resultAgeMs: 0 });
+        expect(getToolResultAgeMs(received[0])).toBe(0);
+      });
+
+      it("replaces a value that the server supplied", async () => {
+        await bridge.sendToolResult(
+          { content, _meta: { [UI]: { resultAgeMs: 0 } } },
+          { resultAgeMs: 5000 },
+        );
+        expect(getToolResultAgeMs(received[0])).toBe(5000);
+      });
+
+      it("is never negative when the host's clock was set back", async () => {
+        await bridge.sendToolResult({ content }, { resultAgeMs: -5000 });
+        expect(getToolResultAgeMs(received[0])).toBe(0);
+      });
+
+      it("is unknown when the host does not send it", async () => {
+        await bridge.sendToolResult({ content });
+        expect(received).toEqual([{ content }]);
+        expect(getToolResultAgeMs(received[0])).toBeUndefined();
+      });
+
+      it.each([-1, "5000", null])(
+        "delivers the result but ignores the invalid age %p",
+        async (resultAgeMs) => {
+          await bridge.sendToolResult({
+            content,
+            _meta: { [UI]: { resultAgeMs } },
+          });
+          expect(received[0].content).toEqual(content);
+          expect(getToolResultAgeMs(received[0])).toBeUndefined();
+        },
+      );
     });
 
     it("sendToolCancelled triggers app.ontoolcancelled", async () => {

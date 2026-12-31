@@ -56,6 +56,7 @@ import {
   type McpUiToolInputNotification,
   type McpUiToolInputPartialNotification,
   type McpUiToolResultNotification,
+  type McpUiToolResultMeta,
   LATEST_PROTOCOL_VERSION,
   McpUiAppCapabilities,
   McpUiUpdateModelContextRequest,
@@ -106,7 +107,8 @@ import {
 } from "./types.js";
 export * from "./types.js";
 export { RESOURCE_URI_META_KEY, RESOURCE_MIME_TYPE } from "./constants.js";
-import { RESOURCE_URI_META_KEY } from "./constants.js";
+import { EXTENSION_ID, RESOURCE_URI_META_KEY } from "./constants.js";
+import { isPlainObject } from "./webmcp.js";
 
 type UntypedHandlerSetter = (this: unknown, ...args: unknown[]) => void;
 export { PostMessageTransport } from "./message-transport.js";
@@ -2197,7 +2199,12 @@ export class AppBridge extends Protocol<BaseContext> {
    * completes, the host MAY skip this notification. This must be sent after
    * {@link sendToolInput `sendToolInput`}.
    *
+   * Pass `resultAgeMs` with every result, so that the view can tell a result that
+   * the host kept (for example when a conversation is reopened) from a live one.
+   * It replaces any value that the server put there.
+   *
    * @param params - Standard MCP tool execution result
+   * @param options - `resultAgeMs`: milliseconds since the host received the result
    *
    * @example
    * ```ts source="./app-bridge.examples.ts#AppBridge_sendToolResult_afterExecution"
@@ -2205,13 +2212,39 @@ export class AppBridge extends Protocol<BaseContext> {
    *   method: "tools/call",
    *   params: { name: "get_weather", arguments: args },
    * });
-   * bridge.sendToolResult(result);
+   * bridge.sendToolResult(result, { resultAgeMs: 0 });
+   * ```
+   *
+   * @example Send a result that the host kept
+   * ```ts source="./app-bridge.examples.ts#AppBridge_sendToolResult_kept"
+   * bridge.sendToolResult(kept.result, {
+   *   resultAgeMs: Date.now() - kept.receivedAt,
+   * });
    * ```
    *
    * @see {@link McpUiToolResultNotification `McpUiToolResultNotification`} for the notification type
+   * @see {@link McpUiToolResultMeta `McpUiToolResultMeta`} for the metadata that carries the age
    * @see {@link sendToolInput `sendToolInput`} for sending tool arguments before results
    */
-  sendToolResult(params: McpUiToolResultNotification["params"]) {
+  sendToolResult(
+    params: McpUiToolResultNotification["params"],
+    options: Pick<McpUiToolResultMeta, "resultAgeMs"> = {},
+  ) {
+    const { resultAgeMs } = options;
+    if (resultAgeMs !== undefined) {
+      const ui = params._meta?.[EXTENSION_ID];
+      params = {
+        ...params,
+        _meta: {
+          ...params._meta,
+          [EXTENSION_ID]: {
+            ...(isPlainObject(ui) ? ui : {}),
+            // The host's clock may have been set back since it got the result
+            resultAgeMs: Math.max(0, resultAgeMs),
+          } satisfies McpUiToolResultMeta,
+        },
+      };
+    }
     return this.notification({
       method: "ui/notifications/tool-result" as const,
       params,

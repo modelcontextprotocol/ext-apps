@@ -67,6 +67,10 @@ export type McpUiToolInputPartialNotificationSchemaInferredType = z.infer<
   typeof generated.McpUiToolInputPartialNotificationSchema
 >;
 
+export type McpUiToolResultMetaSchemaInferredType = z.infer<
+  typeof generated.McpUiToolResultMetaSchema
+>;
+
 export type McpUiToolCancelledNotificationSchemaInferredType = z.infer<
   typeof generated.McpUiToolCancelledNotificationSchema
 >;
@@ -250,6 +254,12 @@ expectType<spec.McpUiToolInputPartialNotification>(
 );
 expectType<McpUiToolInputPartialNotificationSchemaInferredType>(
   {} as spec.McpUiToolInputPartialNotification,
+);
+expectType<spec.McpUiToolResultMeta>(
+  {} as McpUiToolResultMetaSchemaInferredType,
+);
+expectType<McpUiToolResultMetaSchemaInferredType>(
+  {} as spec.McpUiToolResultMeta,
 );
 expectType<spec.McpUiToolCancelledNotification>(
   {} as McpUiToolCancelledNotificationSchemaInferredType,

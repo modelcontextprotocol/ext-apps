@@ -7,7 +7,7 @@
  * @module
  */
 
-import { App } from "../src/app.js";
+import { App, getToolResultAgeMs } from "../src/app.js";
 import {
   applyDocumentTheme,
   applyHostFonts,
@@ -368,6 +368,51 @@ function persistViewStateServer(url: string, title: string, pageCount: number) {
     };
     //#endregion persistDataServer
   }
+}
+
+/**
+ * Example: Refreshing a result that the host kept
+ */
+function refreshOldResult(
+  app: App,
+  render: (result: Pick<CallToolResult, "structuredContent">) => void,
+) {
+  //#region refreshOldResult
+  const MAX_AGE_MS = 30_000;
+  let toolInput: Record<string, unknown> | undefined;
+
+  app.addEventListener("toolinput", (params) => {
+    toolInput = params.arguments;
+  });
+
+  app.addEventListener("toolresult", async (result) => {
+    render(result);
+
+    const ageMs = getToolResultAgeMs(result);
+    if (ageMs === undefined || ageMs <= MAX_AGE_MS) return;
+
+    // Only repeat a call that changes nothing
+    const tool = app.getHostContext()?.toolInfo?.tool;
+    if (!tool?.annotations?.readOnlyHint) return;
+    if (!app.getHostCapabilities()?.serverTools) return;
+
+    try {
+      const fresh = await app.callServerTool({
+        name: tool.name,
+        arguments: toolInput,
+      });
+      if (fresh.isError) return; // keep showing the old result
+      render(fresh);
+
+      // The model has only seen the old result
+      if (app.getHostCapabilities()?.updateModelContext) {
+        await app.updateModelContext({ content: fresh.content });
+      }
+    } catch (err) {
+      console.error("Failed to refresh:", err);
+    }
+  });
+  //#endregion refreshOldResult
 }
 
 /**

@@ -14,6 +14,7 @@ import {
   PostMessageTransport,
   RESOURCE_URI_META_KEY,
   McpUiToolMeta,
+  getToolResultAgeMs,
 } from "./app.js";
 import { registerAppTool } from "./server/index.js";
 
@@ -208,6 +209,21 @@ function App_ontoolresult_displayResults(app: App) {
     }
   };
   //#endregion App_ontoolresult_displayResults
+}
+
+/**
+ * Example: Tell the user when the data was fetched.
+ */
+function getToolResultAgeMs_showAge(
+  app: App,
+  showFetchedAt: (d: Date) => void,
+) {
+  //#region getToolResultAgeMs_showAge
+  app.addEventListener("toolresult", (result) => {
+    const ageMs = getToolResultAgeMs(result);
+    if (ageMs !== undefined) showFetchedAt(new Date(Date.now() - ageMs));
+  });
+  //#endregion getToolResultAgeMs_showAge
 }
 
 /**

@@ -9,7 +9,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { getTheme, onThemeChange } from "./theme";
 import { HOST_STYLE_VARIABLES } from "./host-styles";
-import { VIEW_STATE_MAX_BYTES, loadStoredToolCalls, loadViewState, removeStoredToolCall, saveViewState, type ViewState } from "./storage";
+import { VIEW_STATE_MAX_BYTES, loadStoredToolCalls, loadViewState, removeStoredToolCall, saveViewState, type ReceivedResult, type ViewState } from "./storage";
 
 
 const SANDBOX_PROXY_BASE_URL = "http://localhost:8081/sandbox.html";
@@ -91,7 +91,7 @@ export interface ToolCallInfo {
   serverInfo: ServerInfo;
   tool: Tool;
   input: Record<string, unknown>;
-  resultPromise: Promise<CallToolResult>;
+  resultPromise: Promise<ReceivedResult>;
   appResourcePromise?: Promise<UiResourceData>;
   /** Whether the call was made before the page was reloaded. */
   restored: boolean;
@@ -109,7 +109,8 @@ export function callTool(
   input: Record<string, unknown>,
 ): ToolCallInfo {
   log.info("Calling tool", name, "with input", input);
-  const resultPromise = serverInfo.client.callTool({ name, arguments: input }) as Promise<CallToolResult>;
+  const resultPromise = (serverInfo.client.callTool({ name, arguments: input }) as Promise<CallToolResult>)
+    .then((result) => ({ result, receivedAt: Date.now() }));
   return newToolCallInfo(crypto.randomUUID(), serverInfo, name, input, resultPromise, false);
 }
 
@@ -121,11 +122,11 @@ export function callTool(
  */
 export function restoreToolCalls(servers: ServerInfo[]): ToolCallInfo[] {
   const toolCalls: ToolCallInfo[] = [];
-  for (const { id, serverUrl, serverName, toolName, input, result } of loadStoredToolCalls()) {
+  for (const { id, serverUrl, serverName, toolName, input, result, receivedAt } of loadStoredToolCalls()) {
     const serverInfo = servers.find((s) => s.url === serverUrl && s.name === serverName);
     if (result && serverInfo?.tools.has(toolName)) {
       log.info("Restoring tool call", toolName, id);
-      toolCalls.push(newToolCallInfo(id, serverInfo, toolName, input, Promise.resolve(result), true));
+      toolCalls.push(newToolCallInfo(id, serverInfo, toolName, input, Promise.resolve({ result, receivedAt }), true));
     } else {
       // The page was reloaded before the call finished (its result is lost),
       // or its server or tool is gone. A real host would keep the call and
@@ -143,7 +144,7 @@ function newToolCallInfo(
   serverInfo: ServerInfo,
   name: string,
   input: Record<string, unknown>,
-  resultPromise: Promise<CallToolResult>,
+  resultPromise: Promise<ReceivedResult>,
   restored: boolean,
 ): ToolCallInfo {
   const tool = serverInfo.tools.get(name);
@@ -293,9 +294,11 @@ export async function initializeApp(
 
   // Schedule tool call result (or cancellation) to be sent to MCP App
   resultPromise.then(
-    (result) => {
+    ({ result, receivedAt }) => {
       log.info("Sending tool call result to MCP App:", result);
-      appBridge.sendToolResult(result);
+      // Tells the View whether this is a live result or one from before a reload
+      const resultAgeMs = receivedAt === undefined ? undefined : Date.now() - receivedAt;
+      appBridge.sendToolResult(result, { resultAgeMs });
     },
     (error) => {
       log.error("Tool call failed, sending cancellation to MCP App:", error);
@@ -337,6 +340,8 @@ export interface AppBridgeOptions {
   uiMeta?: McpUiResourceMeta;
   /** Id of the tool call that the View is rendered for. Without it, the View cannot save state. */
   toolCallId?: string;
+  /** Tool that the View is rendered for, sent as `hostContext.toolInfo`. */
+  tool?: Tool;
 }
 
 export interface AppConnection {
@@ -362,6 +367,7 @@ export function newAppBridge(
     containerDimensions: options?.containerDimensions ?? { maxHeight: 6000 },
     displayMode,
     availableDisplayModes: DISPLAY_MODES,
+    ...(options?.tool && { toolInfo: { tool: options.tool } }),
   };
 
   const serverCapabilities = serverInfo.client.getServerCapabilities();

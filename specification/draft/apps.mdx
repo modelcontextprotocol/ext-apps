@@ -1637,6 +1637,43 @@ View behavior (optional):
 
 Host MUST send this notification when tool execution completes (if the View is displayed during tool execution).
 
+A Host that renders a View again, for example after a page reload or when a conversation is reopened, sends it a result that it kept (see [View State Persistence](#view-state-persistence)). `resultAgeMs` tells the View how old that result is:
+
+```typescript
+// params._meta["io.modelcontextprotocol/ui"]
+interface McpUiToolResultMeta {
+  /** Milliseconds from when the Host received the tool result to when it sends this notification */
+  resultAgeMs?: number;
+}
+```
+
+For example, for a result that the Host received a day ago:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "ui/notifications/tool-result",
+  "params": {
+    "content": [{ "type": "text", "text": "1 unread email" }],
+    "_meta": {
+      "io.modelcontextprotocol/ui": { "resultAgeMs": 86400000 }
+    }
+  }
+}
+```
+
+Host behavior:
+- SHOULD send `resultAgeMs` with every tool result, live ones included (about 0), so that a missing value only means that the Host does not support it
+- MUST measure it with its own clock, MUST NOT send a negative value, and MUST leave it out if it does not know when it received the result
+- MUST replace a value that the Server supplied. Servers SHOULD NOT set it
+- SHOULD NOT call the tool again on its own because a result is old: the call may have side effects, and the View may be meant to show a snapshot
+
+View behavior:
+- MUST treat a missing `resultAgeMs` as an unknown age, not as a live result
+- MAY call the tool again for fresh data when the result is too old for its purpose. Without a user action, it SHOULD do so only if the tool has `annotations.readOnlyHint: true`
+- SHOULD keep showing the result that it has if that call fails
+- SHOULD send `ui/update-model-context` if the fresh data differs in a way that matters to the conversation, because the model has only seen the earlier result
+
 `ui/notifications/tool-cancelled` - Tool execution was cancelled
 
 ```typescript

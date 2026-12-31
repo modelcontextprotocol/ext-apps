@@ -37,7 +37,11 @@ import {
   McpUiToolMeta,
   McpUiClientCapabilities,
 } from "../spec.types.js";
-import { RESOURCE_URI_META_KEY, RESOURCE_MIME_TYPE } from "../constants.js";
+import {
+  EXTENSION_ID,
+  RESOURCE_URI_META_KEY,
+  RESOURCE_MIME_TYPE,
+} from "../constants.js";
 import type {
   CallToolResult,
   ClientCapabilities,
@@ -56,7 +60,7 @@ import type {
 import type { z } from "zod/v4";
 
 // Re-exports for convenience
-export { RESOURCE_URI_META_KEY, RESOURCE_MIME_TYPE };
+export { EXTENSION_ID, RESOURCE_URI_META_KEY, RESOURCE_MIME_TYPE };
 export type { ResourceMetadata, ToolCallback };
 
 /**
@@ -495,13 +499,6 @@ export function registerAppResource(
     readCallback,
   );
 }
-
-/**
- * Extension identifier for MCP Apps capability negotiation.
- *
- * Used as the key in `extensions` to advertise MCP Apps support.
- */
-export const EXTENSION_ID = "io.modelcontextprotocol/ui";
 
 /**
  * Get MCP Apps capability settings from client capabilities.
