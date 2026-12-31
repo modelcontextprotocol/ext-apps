@@ -2100,8 +2100,8 @@ export class AppBridge extends Protocol<BaseContext> {
       changes[key] = newValue as any;
       hasChanges = true;
     }
+    this._hostContext = hostContext;
     if (hasChanges) {
-      this._hostContext = hostContext;
       this.sendHostContextChange(changes);
     }
   }
