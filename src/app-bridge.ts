@@ -37,6 +37,7 @@ import {
   LoggingMessageNotificationSchema,
 } from "@modelcontextprotocol/core";
 import { EventDispatcher, MethodRegistry } from "./events.js";
+import { isPlainObject } from "./webmcp.js";
 import {
   toModernArgs,
   type LegacyNotificationHandlerSetter,
@@ -100,13 +101,18 @@ import {
   McpUiDisplayModeSchema,
   McpUiResourceMeta,
   McpUiResourcePermissions,
+  type McpUiToolCallMeta,
   McpUiToolMeta,
   McpUiEntrypoint,
   McpUiEntrypointSchema,
 } from "./types.js";
 export * from "./types.js";
-export { RESOURCE_URI_META_KEY, RESOURCE_MIME_TYPE } from "./constants.js";
-import { RESOURCE_URI_META_KEY } from "./constants.js";
+export {
+  EXTENSION_ID,
+  RESOURCE_URI_META_KEY,
+  RESOURCE_MIME_TYPE,
+} from "./constants.js";
+import { EXTENSION_ID, RESOURCE_URI_META_KEY } from "./constants.js";
 
 type UntypedHandlerSetter = (this: unknown, ...args: unknown[]) => void;
 export { PostMessageTransport } from "./message-transport.js";
@@ -576,9 +582,9 @@ export class AppBridge extends Protocol<BaseContext> {
 
   /**
    * The base MCP SDK calls this hook for every standard and custom request
-   * handler registration. AppBridge uses it to preserve the existing warning
-   * when a View calls host methods before `ui/notifications/initialized`,
-   * without adding overload-forwarding adapters around `setRequestHandler`.
+   * handler registration. AppBridge marks View-initiated tool calls here so
+   * automatic forwarding and custom handlers see the same provenance. It also
+   * warns when a View calls host methods before `ui/notifications/initialized`.
    * `ui/initialize` and `ping` are exempt because they are valid before the
    * Apps-ready gate. This wraps registered callbacks, not JSON-RPC dispatch.
    *
@@ -601,7 +607,27 @@ export class AppBridge extends Protocol<BaseContext> {
             `app.connect() first.`,
         );
       }
-      return wrapped(request, context);
+      if (method !== "tools/call" || !request.params) {
+        return wrapped(request, context);
+      }
+
+      const meta = request.params._meta;
+      // Leave invalid request metadata to the SDK's normal validation.
+      if (meta !== undefined && !isPlainObject(meta)) {
+        return wrapped(request, context);
+      }
+      const ui = meta?.[EXTENSION_ID];
+      const _meta = {
+        ...meta,
+        [EXTENSION_ID]: {
+          ...(isPlainObject(ui) ? ui : {}),
+          initiator: "app",
+        } satisfies McpUiToolCallMeta,
+      };
+      return wrapped(
+        { ...request, params: { ...request.params, _meta } },
+        { ...context, mcpReq: { ...context.mcpReq, _meta } },
+      );
     };
   }
 

@@ -37,7 +37,12 @@ import {
   McpUiToolMeta,
   McpUiClientCapabilities,
 } from "../spec.types.js";
-import { RESOURCE_URI_META_KEY, RESOURCE_MIME_TYPE } from "../constants.js";
+import {
+  EXTENSION_ID,
+  RESOURCE_URI_META_KEY,
+  RESOURCE_MIME_TYPE,
+} from "../constants.js";
+import { isPlainObject } from "../webmcp.js";
 import type {
   CallToolResult,
   ClientCapabilities,
@@ -56,7 +61,7 @@ import type {
 import type { z } from "zod/v4";
 
 // Re-exports for convenience
-export { RESOURCE_URI_META_KEY, RESOURCE_MIME_TYPE };
+export { EXTENSION_ID, RESOURCE_URI_META_KEY, RESOURCE_MIME_TYPE };
 export type { ResourceMetadata, ToolCallback };
 
 /**
@@ -497,11 +502,17 @@ export function registerAppResource(
 }
 
 /**
- * Extension identifier for MCP Apps capability negotiation.
- *
- * Used as the key in `extensions` to advertise MCP Apps support.
+ * Read the Host's assertion about who initiated a server tool call.
+ * Pass `ctx.mcpReq._meta` from the tool handler. The result is `"app"` for a
+ * View-initiated call and defaults to `"model"` for missing or unrecognized
+ * values. Always authorize the call independently.
  */
-export const EXTENSION_ID = "io.modelcontextprotocol/ui";
+export function getToolCallInitiator(
+  meta: ServerContext["mcpReq"]["_meta"],
+): "app" | "model" {
+  const ui = meta?.[EXTENSION_ID];
+  return isPlainObject(ui) && ui.initiator === "app" ? "app" : "model";
+}
 
 /**
  * Get MCP Apps capability settings from client capabilities.

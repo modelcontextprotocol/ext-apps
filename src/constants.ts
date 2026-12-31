@@ -1,4 +1,10 @@
 /**
+ * MCP Apps extension identifier, used in client capabilities and in
+ * `tools/call` request metadata for View-initiated calls.
+ */
+export const EXTENSION_ID = "io.modelcontextprotocol/ui";
+
+/**
  * Metadata key for associating a UI resource URI with a tool.
  *
  * MCP servers include this key in tool definition metadata (via `tools/list`)

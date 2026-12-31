@@ -435,6 +435,11 @@ describe("wire compatibility: 2.x App with a 1.x host", () => {
         _meta: { progressToken: request.id },
       },
     });
+    expect(request).not.toHaveProperty([
+      "params",
+      "_meta",
+      "io.modelcontextprotocol/ui",
+    ]);
     channel.inject(v1Host.callToolResult(request.id));
     expect(await promise).toEqual({
       content: [{ type: "text", text: "echo 1" }],
@@ -529,12 +534,16 @@ describe("AppBridge proxy over a default (modern era) 2.x Client/Server", () => 
     await server?.close().catch(() => {});
   });
 
-  it("forwards tools/call and tools/list_changed with default negotiation", async () => {
+  it("marks only View-initiated tools/call requests and forwards tools/list_changed", async () => {
+    const origins: unknown[] = [];
     server = new McpServer({ name: "ActualServer", version: "1.0.0" });
     server.registerTool(
       "echo",
       { inputSchema: z.object({ a: z.number() }) },
-      async ({ a }) => ({ content: [{ type: "text", text: `echo ${a}` }] }),
+      async ({ a }, ctx) => {
+        origins.push(ctx.mcpReq._meta?.["io.modelcontextprotocol/ui"]);
+        return { content: [{ type: "text", text: `echo ${a}` }] };
+      },
     );
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
@@ -565,9 +574,20 @@ describe("AppBridge proxy over a default (modern era) 2.x Client/Server", () => 
     await bridge.connect(bridgeTransport);
     await app.connect(appTransport);
 
-    expect(
-      await app.callServerTool({ name: "echo", arguments: { a: 1 } }),
-    ).toMatchObject({ content: [{ type: "text", text: "echo 1" }] });
+    const toolCall = { name: "echo", arguments: { a: 1 } };
+    expect(await app.callServerTool(toolCall)).toMatchObject({
+      content: [{ type: "text", text: "echo 1" }],
+    });
+    await app.callServerTool({
+      ...toolCall,
+      _meta: { "io.modelcontextprotocol/ui": { initiator: "spoofed" } },
+    });
+    await client.callTool(toolCall);
+    expect(origins).toEqual([
+      { initiator: "app" },
+      { initiator: "app" },
+      undefined,
+    ]);
 
     server.sendToolListChanged();
     await flush();

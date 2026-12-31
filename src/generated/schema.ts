@@ -833,6 +833,31 @@ export const McpUiThreadEntrypointSchema = z.object({
 });
 
 /**
+ * @description Host assertion in `tools/call` params._meta["io.modelcontextprotocol/ui"].
+ * This assertion grants no permissions.
+ */
+export const McpUiToolCallMetaSchema = z
+  .object({
+    /**
+     * @description The Host sends "app" for View-initiated calls. Servers accept any string
+     * and default missing or unrecognized values to "model".
+     * @default "model"
+     * @schema .catch("model").overwrite((value) => value === "app" ? "app" : "model").optional()
+     */
+    initiator: z
+      .string()
+      .optional()
+      .describe(
+        'The Host sends "app" for View-initiated calls. Servers accept any string\nand default missing or unrecognized values to "model".',
+      )
+      .default("model")
+      .catch("model")
+      .overwrite((value) => (value === "app" ? "app" : "model"))
+      .optional(),
+  })
+  .passthrough();
+
+/**
  * @description UI-related metadata for tools.
  */
 export const McpUiToolMetaSchema = z.object({

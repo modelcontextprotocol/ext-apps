@@ -854,6 +854,21 @@ export interface McpUiThreadEntrypoint {
 }
 
 /**
+ * @description Host assertion in `tools/call` params._meta["io.modelcontextprotocol/ui"].
+ * This assertion grants no permissions.
+ */
+export interface McpUiToolCallMeta {
+  /**
+   * @description The Host sends "app" for View-initiated calls. Servers accept any string
+   * and default missing or unrecognized values to "model".
+   * @default "model"
+   * @schema .catch("model").overwrite((value) => value === "app" ? "app" : "model").optional()
+   */
+  initiator?: string;
+  [key: string]: unknown;
+}
+
+/**
  * @description UI-related metadata for tools.
  */
 export interface McpUiToolMeta {
