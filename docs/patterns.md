@@ -149,6 +149,52 @@ useEffect(() => {
 > [!NOTE]
 > For a full example that implements this pattern, see: [`examples/system-monitor-server/`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/system-monitor-server).
 
+## Refreshing an old result when a conversation is reopened
+
+When a conversation is reopened or the page reloads, the host sends the View the result that it kept, which may be hours or days old. {@link app!getToolResultAgeMs `getToolResultAgeMs`} tells you how old it was when the host sent it, so the View can show it at once and then call the tool again.
+
+Only do this for tools with `readOnlyHint: true`: repeating any other call could, for example, send an email twice. The tool must also be callable by the View, which it is unless its `visibility` leaves out `"app"`.
+
+<!-- prettier-ignore -->
+```ts source="./patterns.tsx#refreshOldResult"
+const MAX_AGE_MS = 30_000;
+let toolInput: Record<string, unknown> | undefined;
+
+app.addEventListener("toolinput", (params) => {
+  toolInput = params.arguments;
+});
+
+app.addEventListener("toolresult", async (result) => {
+  render(result);
+
+  const ageMs = getToolResultAgeMs(result);
+  if (ageMs === undefined || ageMs <= MAX_AGE_MS) return;
+
+  // Only repeat a call that changes nothing
+  const tool = app.getHostContext()?.toolInfo?.tool;
+  if (!tool?.annotations?.readOnlyHint) return;
+  if (!app.getHostCapabilities()?.serverTools) return;
+
+  try {
+    const fresh = await app.callServerTool({
+      name: tool.name,
+      arguments: toolInput,
+    });
+    if (fresh.isError) return; // keep showing the old result
+    render(fresh);
+
+    // The model has only seen the old result
+    if (app.getHostCapabilities()?.updateModelContext) {
+      await app.updateModelContext({ content: fresh.content });
+    }
+  } catch (err) {
+    console.error("Failed to refresh:", err);
+  }
+});
+```
+
+`getToolResultAgeMs` returns `undefined` if the host does not send the age. The example then leaves the result as it is. Views that are meant to show a snapshot should not refresh at all.
+
 ## Reading large amounts of data via chunked tool calls
 
 Some host platforms have size limits on tool call responses, so large files (PDFs, images, etc.) cannot be sent in a single response. Use an app-only tool with chunked responses to bypass these limits while keeping the data out of model context.

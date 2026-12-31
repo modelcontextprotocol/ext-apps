@@ -5622,6 +5622,18 @@
       },
       "additionalProperties": false
     },
+    "McpUiToolResultMeta": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "resultAgeMs": {
+          "description": "Milliseconds from when the Host received the tool result to when it sends\nthis notification: about 0 for a live result, more when the Host re-sends a result it kept.",
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": {}
+    },
     "McpUiToolResultNotification": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

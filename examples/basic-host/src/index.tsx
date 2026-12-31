@@ -116,7 +116,7 @@ function Host({ serversPromise }: HostProps) {
     const { id, serverInfo, tool, input } = info;
     addStoredToolCall({ id, serverUrl: serverInfo.url, serverName: serverInfo.name, toolName: tool.name, input });
     info.resultPromise.then(
-      (result) => setStoredToolCallResult(serverInfo.url, id, result),
+      (received) => setStoredToolCallResult(serverInfo.url, id, received),
       () => removeStoredToolCall(serverInfo.url, id),
     );
   };
@@ -498,6 +498,7 @@ function AppIFramePanel({ toolCallInfo, isDestroying, onRequestClose, onTeardown
             displayMode: initialDisplayMode,
             uiMeta,
             toolCallId: toolCallInfo.id,
+            tool: toolCallInfo.tool,
           });
           appRef.current = app;
           initializeApp(iframe, app.appBridge, toolCallInfo);
@@ -603,7 +604,7 @@ interface ToolResultPanelProps {
   toolCallInfo: ToolCallInfo;
 }
 function ToolResultPanel({ toolCallInfo }: ToolResultPanelProps) {
-  const result = use(toolCallInfo.resultPromise);
+  const { result } = use(toolCallInfo.resultPromise);
   const resultJson = JSON.stringify(result, null, 2);
   return <CollapsiblePanel icon="📤" label="Tool Result" content={resultJson} />;
 }

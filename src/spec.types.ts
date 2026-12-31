@@ -304,6 +304,20 @@ export interface McpUiToolResultNotification {
 }
 
 /**
+ * @description Host metadata about a tool result, in the `_meta["io.modelcontextprotocol/ui"]`
+ * of `ui/notifications/tool-result` params.
+ */
+export interface McpUiToolResultMeta {
+  /**
+   * @description Milliseconds from when the Host received the tool result to when it sends
+   * this notification: about 0 for a live result, more when the Host re-sends a result it kept.
+   * @minimum 0
+   */
+  resultAgeMs?: number;
+  [key: string]: unknown;
+}
+
+/**
  * @description Notification that tool execution was cancelled (Host -> View).
  * Host MUST send this if tool execution was cancelled for any reason (user action,
  * sampling error, classifier intervention, etc.).

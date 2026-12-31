@@ -7,7 +7,11 @@
  * @module
  */
 
-import { Client, type Transport } from "@modelcontextprotocol/client";
+import {
+  Client,
+  type CallToolResult,
+  type Transport,
+} from "@modelcontextprotocol/client";
 import type {
   CreateMessageRequest,
   CreateMessageResult,
@@ -533,8 +537,22 @@ async function AppBridge_sendToolResult_afterExecution(
     method: "tools/call",
     params: { name: "get_weather", arguments: args },
   });
-  bridge.sendToolResult(result);
+  bridge.sendToolResult(result, { resultAgeMs: 0 });
   //#endregion AppBridge_sendToolResult_afterExecution
+}
+
+/**
+ * Example: Send a result that the host kept, for example with the conversation.
+ */
+async function AppBridge_sendToolResult_kept(
+  bridge: AppBridge,
+  kept: { result: CallToolResult; receivedAt: number },
+) {
+  //#region AppBridge_sendToolResult_kept
+  bridge.sendToolResult(kept.result, {
+    resultAgeMs: Date.now() - kept.receivedAt,
+  });
+  //#endregion AppBridge_sendToolResult_kept
 }
 
 /**

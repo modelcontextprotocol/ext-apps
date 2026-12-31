@@ -23,6 +23,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { EmptyResultSchema } from "@modelcontextprotocol/core";
 export { RESOURCE_MIME_TYPE, RESOURCE_URI_META_KEY } from "./constants.js";
+import { EXTENSION_ID } from "./constants.js";
 import { EventDispatcher, MethodRegistry } from "./events.js";
 import {
   toModernArgs,
@@ -86,6 +87,7 @@ import {
   McpUiToolInputPartialNotificationSchema,
   McpUiToolResultNotification,
   McpUiToolResultNotificationSchema,
+  McpUiToolResultMetaSchema,
   McpUiRequestDisplayModeRequest,
   McpUiRequestDisplayModeResultSchema,
 } from "./types.js";
@@ -102,6 +104,32 @@ type MethodSchema = ZodObject<{
   method: ZodLiteral<string>;
   params: ZodType;
 }>;
+
+/**
+ * How old a tool result was when the host sent it, in milliseconds.
+ *
+ * About 0 for a live result, more when the host re-sends one that it kept, for
+ * example after a page reload. `undefined` means that the age is unknown,
+ * because the host does not send it: do not take that for a live result.
+ *
+ * @param result - Params of a `toolresult` event
+ *
+ * @example
+ * ```ts source="./app.examples.ts#getToolResultAgeMs_showAge"
+ * app.addEventListener("toolresult", (result) => {
+ *   const ageMs = getToolResultAgeMs(result);
+ *   if (ageMs !== undefined) showFetchedAt(new Date(Date.now() - ageMs));
+ * });
+ * ```
+ *
+ * @see {@link McpUiToolResultMeta `McpUiToolResultMeta`} for the metadata it reads
+ */
+export function getToolResultAgeMs(
+  result: Pick<McpUiToolResultNotification["params"], "_meta">,
+): number | undefined {
+  return McpUiToolResultMetaSchema.safeParse(result._meta?.[EXTENSION_ID]).data
+    ?.resultAgeMs;
+}
 
 function mergeAppCapabilities(
   base: McpUiAppCapabilities,

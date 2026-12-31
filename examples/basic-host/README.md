@@ -31,7 +31,7 @@ Tools that declare an entrypoint (`_meta.ui.entrypoints`, draft specification) a
 
 ## Persistence
 
-Tool calls that have a View survive a reload of the host page: the host stores each call (server, tool, input and result) in its own `localStorage` and renders its View again from the stored input and result, without calling the tool again. Closing a call (×) removes it, and so does a reload while its server or tool is unavailable. To see a tool's new result after changing its code, call it again.
+Tool calls that have a View survive a reload of the host page: the host stores each call (server, tool, input and result) in its own `localStorage` and renders its View again from the stored input and result, without calling the tool again. It sends each result with its age (`resultAgeMs`), so that the View can tell a stored result from a live one. Closing a call (×) removes it, and so does a reload while its server or tool is unavailable. To see a tool's new result after changing its code, call it again.
 
 The host also supports [view state](../../specification/draft/apps.mdx#view-state-persistence) (`ui/set-view-state`): it advertises `hostCapabilities.viewState`, stores what each View saves under a key that it derives from the server and the tool call, hands it back as `hostContext.viewState` the next time it renders that View, and deletes it when the call is closed. A new call of the same tool starts with `null`.
 

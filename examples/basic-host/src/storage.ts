@@ -12,6 +12,12 @@ const VIEW_STATE_KEY_PREFIX = "basic-host:view-state:";
 /** Advertised as `hostCapabilities.viewState.maxBytes`. */
 export const VIEW_STATE_MAX_BYTES = 65536;
 
+/** `receivedAt` is unknown for results stored before the host kept it. */
+export interface ReceivedResult {
+  result: CallToolResult;
+  receivedAt?: number;
+}
+
 /** Enough to render a tool call's View again without calling the tool. */
 export interface StoredToolCall {
   /** Host-generated; identifies the View instance across reloads. */
@@ -23,6 +29,8 @@ export interface StoredToolCall {
   input: Record<string, unknown>;
   /** Absent until the tool call has finished. */
   result?: CallToolResult;
+  /** When the host received `result`, in ms since the epoch. */
+  receivedAt?: number;
 }
 
 export type ViewState = Record<string, unknown> | null;
@@ -61,10 +69,10 @@ export function addStoredToolCall(call: StoredToolCall): void {
 export function setStoredToolCallResult(
   serverUrl: string,
   id: string,
-  result: CallToolResult,
+  { result, receivedAt }: ReceivedResult,
 ): void {
   const stored = updateStoredToolCalls((calls) =>
-    calls.map((call) => (call.id === id ? { ...call, result } : call)),
+    calls.map((call) => (call.id === id ? { ...call, result, receivedAt } : call)),
   );
   // Without its result the call cannot be restored, so saves must not succeed.
   if (!stored) removeStoredToolCall(serverUrl, id);
