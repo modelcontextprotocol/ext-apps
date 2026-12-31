@@ -816,6 +816,20 @@ describe("App <-> AppBridge integration", () => {
         expect(app.getHostCapabilities()?.viewState).toEqual({ maxBytes: 100 });
       });
 
+      it("drops omitted context fields before initialization but keeps saved view state", async () => {
+        await connectWith(
+          { maxBytes: 100 },
+          { theme: "dark", locale: "en-GB", viewState: { n: 1 } },
+          (host) => host.setHostContext({ theme: "dark" }),
+        );
+
+        expect(app.getHostContext()).not.toHaveProperty("locale");
+        expect(app.getHostContext()).toMatchObject({
+          theme: "dark",
+          viewState: { n: 1 },
+        });
+      });
+
       it("hands back read-only state, and neither side saves", async () => {
         await connectWith(
           { maxBytes: 100, readOnly: true },
