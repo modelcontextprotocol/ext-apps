@@ -43,6 +43,7 @@ function handleHostContextChanged(ctx: McpUiHostContext) {
 
 const app = new App(
   { name: "Lazy Auth Demo", version: "1.0.0" },
+  // Deprecated in favor of the resource's `_meta.ui`; kept for older hosts
   { availableDisplayModes: ["inline", "fullscreen"] },
 );
 

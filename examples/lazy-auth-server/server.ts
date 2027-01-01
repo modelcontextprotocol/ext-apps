@@ -641,7 +641,17 @@ export function createServer(authInfo?: AuthInfo, req?: Request): McpServer {
       );
       return {
         contents: [
-          { uri: buttonUri, mimeType: RESOURCE_MIME_TYPE, text: html },
+          {
+            uri: buttonUri,
+            mimeType: RESOURCE_MIME_TYPE,
+            text: html,
+            _meta: {
+              ui: {
+                availableDisplayModes: ["inline", "fullscreen"],
+                preferredDisplayMode: "inline",
+              },
+            },
+          },
         ],
       };
     },

@@ -56,6 +56,8 @@ import type {
   McpUiToolInputPartialNotification,
   McpUiToolResultNotification,
   McpUiUpdateModelContextRequest,
+  McpUiSetViewStateRequest,
+  McpUiSetViewStateResult,
 } from "./spec.types.js";
 
 // Re-export all types from spec.types.ts
@@ -90,6 +92,8 @@ export {
   type McpUiMessageRequest,
   type McpUiMessageResult,
   type McpUiUpdateModelContextRequest,
+  type McpUiSetViewStateRequest,
+  type McpUiSetViewStateResult,
   type McpUiSupportedContentBlockModalities,
   type McpUiSandboxProxyReadyNotification,
   type McpUiSandboxResourceReadyNotification,
@@ -114,6 +118,9 @@ export {
   type McpUiRequestDisplayModeRequest,
   type McpUiRequestDisplayModeResult,
   type McpUiToolVisibility,
+  type McpUiEntrypoint,
+  type McpUiGlobalEntrypoint,
+  type McpUiThreadEntrypoint,
   type McpUiToolMeta,
   type McpUiClientCapabilities,
 } from "./spec.types.js";
@@ -131,6 +138,8 @@ export {
   McpUiMessageRequestSchema,
   McpUiMessageResultSchema,
   McpUiUpdateModelContextRequestSchema,
+  McpUiSetViewStateRequestSchema,
+  McpUiSetViewStateResultSchema,
   McpUiSupportedContentBlockModalitiesSchema,
   McpUiSandboxProxyReadyNotificationSchema,
   McpUiSandboxResourceReadyNotificationSchema,
@@ -155,6 +164,9 @@ export {
   McpUiRequestDisplayModeRequestSchema,
   McpUiRequestDisplayModeResultSchema,
   McpUiToolVisibilitySchema,
+  McpUiEntrypointSchema,
+  McpUiGlobalEntrypointSchema,
+  McpUiThreadEntrypointSchema,
   McpUiToolMetaSchema,
 } from "./generated/schema.js";
 
@@ -170,6 +182,7 @@ export type AppRequest =
   | McpUiDownloadFileRequest
   | McpUiMessageRequest
   | McpUiUpdateModelContextRequest
+  | McpUiSetViewStateRequest
   | McpUiResourceTeardownRequest
   | McpUiRequestDisplayModeRequest
   | CallToolRequest
@@ -214,6 +227,7 @@ export type AppResult =
   | McpUiOpenLinkResult
   | McpUiDownloadFileResult
   | McpUiMessageResult
+  | McpUiSetViewStateResult
   | McpUiResourceTeardownResult
   | McpUiRequestDisplayModeResult
   | CallToolResult

@@ -405,6 +405,8 @@ export interface McpUiHostContext {
     /** @description Left safe area inset in pixels. */
     left: number;
   };
+  /** @description State last saved for this View instance via ui/set-view-state, or null if nothing is saved. Sent only in the ui/initialize result. */
+  viewState?: Record<string, unknown> | null;
 }
 
 /**
@@ -437,6 +439,36 @@ export interface McpUiUpdateModelContextRequest {
     /** @description Structured content for machine-readable context data. */
     structuredContent?: Record<string, unknown>;
   };
+}
+
+/**
+ * @description Request to save the View's state for when it is rendered again (View -> Host).
+ *
+ * Each request replaces the saved state as a whole. The Host picks the storage key and answers
+ * with an empty result once the state is stored. The saved state comes back in
+ * {@link McpUiHostContext `McpUiHostContext.viewState`}; the Host gives it to neither the model
+ * nor the MCP server.
+ *
+ * @see {@link app!App.setViewState `App.setViewState`} for the method that sends this request
+ * @see {@link app-bridge!AppBridge.onsetviewstate `AppBridge.onsetviewstate`} for the host handler
+ */
+export interface McpUiSetViewStateRequest {
+  method: "ui/set-view-state";
+  params: {
+    /** @description State to save; replaces any saved state, and `null` clears it. */
+    state: Record<string, unknown> | null;
+  };
+}
+
+/**
+ * @description Result from saving the View's state.
+ * @see {@link McpUiSetViewStateRequest `McpUiSetViewStateRequest`}
+ */
+export interface McpUiSetViewStateResult {
+  /**
+   * Additional result properties are preserved for protocol extensibility.
+   */
+  [key: string]: unknown;
 }
 
 /**
@@ -519,6 +551,13 @@ export interface McpUiHostCapabilities {
   };
   /** @description Host accepts context updates (ui/update-model-context) to be included in the model's context for future turns. */
   updateModelContext?: McpUiSupportedContentBlockModalities;
+  /** @description Host supports saving View state via ui/set-view-state. */
+  viewState?: {
+    /** @description Largest state accepted: its length in bytes as UTF-8 JSON with no whitespace between tokens, serialized as RFC 8785 Section 3.2.2 specifies (as `JSON.stringify` does). */
+    maxBytes: number;
+    /** @description The View gets the saved state but cannot change it, for example in a shared conversation. */
+    readOnly?: boolean;
+  };
   /** @description Host supports receiving content messages (ui/message) from the view. */
   message?: McpUiSupportedContentBlockModalities;
   /**
@@ -543,7 +582,12 @@ export interface McpUiAppCapabilities {
     /** @description App supports tools/list_changed notifications. */
     listChanged?: boolean;
   };
-  /** @description Display modes the app supports. */
+  /**
+   * @description Display modes the app supports. Deprecated: declare `_meta.ui.availableDisplayModes` on the UI resource.
+   * @deprecated Declare {@link McpUiResourceMeta `_meta.ui.availableDisplayModes`} on the UI resource,
+   * which hosts read before they render the view. Until this field is removed, keep sending the same
+   * list here for hosts that do not read the resource's.
+   */
   availableDisplayModes?: McpUiDisplayMode[];
 }
 
@@ -728,6 +772,20 @@ export interface McpUiResourceMeta {
    * - omitted: host decides border
    */
   prefersBorder?: boolean;
+  /**
+   * @description Display modes the view supports.
+   *
+   * Takes precedence over the deprecated `appCapabilities.availableDisplayModes`.
+   * To ignore unknown modes as the specification requires, read it with the SDK's
+   * `getViewDisplayModes()`: `McpUiResourceMetaSchema` rejects the whole object for one.
+   */
+  availableDisplayModes?: McpUiDisplayMode[];
+  /**
+   * @description Display mode in which the view prefers to be first shown.
+   *
+   * A hint: the host may ignore it. The view reads the mode it is displayed in from `hostContext.displayMode`. Must be listed in `availableDisplayModes`, if that is set.
+   */
+  preferredDisplayMode?: McpUiDisplayMode;
 }
 
 /**
@@ -764,6 +822,38 @@ export interface McpUiRequestDisplayModeResult {
 export type McpUiToolVisibility = "model" | "app";
 
 /**
+ * @description One way for the user to open a tool's view from the host's own UI.
+ */
+export interface McpUiEntrypoint {
+  /**
+   * @description Kind of entrypoint. The specification defines `"global"`
+   * and `"thread"`. Hosts ignore the types that they do not support.
+   */
+  type: string;
+  /**
+   * The definition of a type can add fields.
+   * Note: The generated schema uses passthrough() to allow additional properties.
+   */
+  [key: string]: unknown;
+}
+
+/**
+ * @description The user can open the view as a starting point, e.g. from a list of apps.
+ * The host calls the tool with `{}`.
+ */
+export interface McpUiGlobalEntrypoint {
+  type: "global";
+}
+
+/**
+ * @description The user can open the view inside a conversation, to which it then belongs.
+ * The host calls the tool with `{}`.
+ */
+export interface McpUiThreadEntrypoint {
+  type: "thread";
+}
+
+/**
  * @description UI-related metadata for tools.
  */
 export interface McpUiToolMeta {
@@ -782,6 +872,13 @@ export interface McpUiToolMeta {
    * - "app": Tool callable by the app from this server only
    */
   visibility?: McpUiToolVisibility[];
+  /**
+   * @description Ways for the user to open this tool's view from the host's own UI.
+   * Only has an effect on a tool that declares a UI resource.
+   * To ignore malformed entries as the specification requires, read it with the
+   * SDK's `getToolEntrypoints()`: `McpUiToolMetaSchema` rejects the whole object for one.
+   */
+  entrypoints?: McpUiEntrypoint[];
   /**
    * `csp` belongs on the UI **resource** (see {@link McpUiResourceMeta}),
    * not the tool. Hosts read it from the `resources/read` content item

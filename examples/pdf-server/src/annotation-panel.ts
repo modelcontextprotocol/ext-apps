@@ -133,7 +133,7 @@ function getFloatingPanelInsets(): {
   const insets = { top: 4, right: 4, bottom: 4, left: 4 };
   const ctx = deps.getHostContext();
   if (ctx?.safeAreaInsets) {
-    insets.top += ctx.safeAreaInsets.top;
+    // No top: the panel's parent (.viewer-body) already starts below it.
     insets.right += ctx.safeAreaInsets.right;
     insets.bottom += ctx.safeAreaInsets.bottom;
     insets.left += ctx.safeAreaInsets.left;

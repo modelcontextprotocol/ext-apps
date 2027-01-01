@@ -12,8 +12,79 @@ import type {
   CreateMessageRequest,
   CreateMessageResult,
 } from "@modelcontextprotocol/server";
-import { AppBridge, PostMessageTransport } from "./app-bridge.js";
-import type { McpUiDisplayMode } from "./types.js";
+import {
+  AppBridge,
+  PostMessageTransport,
+  getPreferredDisplayMode,
+  getToolEntrypoints,
+  getViewDisplayModes,
+} from "./app-bridge.js";
+import type { McpUiDisplayMode, McpUiResourceMeta } from "./types.js";
+
+/**
+ * Example: Grant only the display modes that the View declares.
+ */
+function getViewDisplayModes_grantRequest(
+  bridge: AppBridge,
+  resourceUiMeta: McpUiResourceMeta | undefined,
+  hostModes: McpUiDisplayMode[],
+  currentDisplayMode: McpUiDisplayMode,
+) {
+  //#region getViewDisplayModes_grantRequest
+  bridge.onrequestdisplaymode = async ({ mode }) => {
+    const viewModes = getViewDisplayModes(
+      resourceUiMeta,
+      bridge.getAppCapabilities(),
+    );
+    if (hostModes.includes(mode) && (viewModes?.includes(mode) ?? true)) {
+      currentDisplayMode = mode;
+    }
+    return { mode: currentDisplayMode };
+  };
+  //#endregion getViewDisplayModes_grantRequest
+}
+
+/**
+ * Example: Start the View in its preferred display mode.
+ */
+function getPreferredDisplayMode_initialContext(
+  mcpClient: Client,
+  resourceUiMeta: McpUiResourceMeta | undefined,
+) {
+  //#region getPreferredDisplayMode_initialContext
+  const availableDisplayModes: McpUiDisplayMode[] = ["inline", "fullscreen"];
+  const displayMode =
+    getPreferredDisplayMode(resourceUiMeta, availableDisplayModes) ?? "inline";
+
+  const bridge = new AppBridge(
+    mcpClient,
+    { name: "MyHost", version: "1.0.0" },
+    { openLinks: {} },
+    { hostContext: { displayMode, availableDisplayModes } },
+  );
+  //#endregion getPreferredDisplayMode_initialContext
+}
+
+/**
+ * Example: Listing the tools that the user can open directly.
+ */
+async function getToolEntrypoints_listGlobal(client: Client) {
+  //#region getToolEntrypoints_listGlobal
+  const { tools } = await client.listTools();
+
+  // Offer these in the host's own UI, e.g. in a list of apps
+  const launchable = tools.filter((tool) =>
+    getToolEntrypoints(tool).some((entrypoint) => entrypoint.type === "global"),
+  );
+
+  // When the user picks one, open it with no arguments
+  // and render its view as for any other tool call
+  const result = await client.callTool({
+    name: launchable[0].name,
+    arguments: {},
+  });
+  //#endregion getToolEntrypoints_listGlobal
+}
 
 /**
  * Example: Basic usage of the AppBridge class with PostMessageTransport.
@@ -164,6 +235,11 @@ declare const modelContextManager: {
   update(context: { content?: unknown; structuredContent?: unknown }): void;
 };
 
+// Stub for example code - represents a hypothetical store, keyed by the host
+declare const savedStateStore: {
+  put(key: string, state: Record<string, unknown> | null): Promise<void>;
+};
+
 /**
  * Example: Handle external link requests from the View.
  */
@@ -204,6 +280,23 @@ function AppBridge_onupdatemodelcontext_storeContext(bridge: AppBridge) {
     return {};
   };
   //#endregion AppBridge_onupdatemodelcontext_storeContext
+}
+
+/**
+ * Example: Store view state saved by the View.
+ */
+function AppBridge_onsetviewstate_store(
+  bridge: AppBridge,
+  viewInstanceKey: string,
+) {
+  //#region AppBridge_onsetviewstate_store
+  bridge.onsetviewstate = async ({ state }) => {
+    // The host derives the key (user, server, View instance), never the View.
+    // An error from put() reaches the View as -32603: try again later
+    await savedStateStore.put(viewInstanceKey, state);
+    return {};
+  };
+  //#endregion AppBridge_onsetviewstate_store
 }
 
 /**
