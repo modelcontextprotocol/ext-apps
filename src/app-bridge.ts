@@ -497,6 +497,7 @@ export class AppBridge extends Protocol<BaseContext> {
   private readonly _registeredEvents = new Set<keyof AppBridgeEventMap>();
   private readonly _events = new EventDispatcher<AppBridgeEventMap>();
   private readonly _methods = new MethodRegistry();
+  private readonly _forwardedListChanged = new Set<ListChangedMethod>();
 
   // ── Handler registration with double-set protection ─────────────────
   //
@@ -760,6 +761,19 @@ export class AppBridge extends Protocol<BaseContext> {
   /** @internal */
   protected buildContext(ctx: BaseContext): BaseContext {
     return ctx;
+  }
+
+  /** @internal */
+  protected override _onclose(): void {
+    if (this._client && this._forwardedListChanged.size > 0) {
+      unregisterClientListChanged(
+        this._client,
+        this._forwardedListChanged,
+        this,
+      );
+      this._forwardedListChanged.clear();
+    }
+    super._onclose();
   }
 
   /**
@@ -2407,6 +2421,7 @@ export class AppBridge extends Protocol<BaseContext> {
       );
     }
     this._initializedReceived = false;
+    const listChangedMethods: ListChangedMethod[] = [];
     if (this._client) {
       // When a client was passed to the constructor, automatically forward
       // MCP requests/notifications between the view and the server
@@ -2423,10 +2438,7 @@ export class AppBridge extends Protocol<BaseContext> {
           );
         };
         if (serverCapabilities.tools.listChanged) {
-          this._client.setNotificationHandler(
-            "notifications/tools/list_changed",
-            (n) => this.sendToolListChanged(n.params),
-          );
+          listChangedMethods.push("notifications/tools/list_changed");
         }
       }
       if (serverCapabilities.resources) {
@@ -2449,10 +2461,7 @@ export class AppBridge extends Protocol<BaseContext> {
           );
         };
         if (serverCapabilities.resources.listChanged) {
-          this._client.setNotificationHandler(
-            "notifications/resources/list_changed",
-            (n) => this.sendResourceListChanged(n.params),
-          );
+          listChangedMethods.push("notifications/resources/list_changed");
         }
       }
       if (serverCapabilities.prompts) {
@@ -2463,10 +2472,7 @@ export class AppBridge extends Protocol<BaseContext> {
           );
         };
         if (serverCapabilities.prompts.listChanged) {
-          this._client.setNotificationHandler(
-            "notifications/prompts/list_changed",
-            (n) => this.sendPromptListChanged(n.params),
-          );
+          listChangedMethods.push("notifications/prompts/list_changed");
         }
       }
     }
@@ -2474,7 +2480,110 @@ export class AppBridge extends Protocol<BaseContext> {
     // Protocol.connect only wires the transport — no MCP handshake happens on
     // the iframe channel. The View drives ui/initialize;
     // ui/notifications/initialized remains the public View-ready signal.
-    return super.connect(transport);
+    await super.connect(transport);
+
+    if (this._client && this.transport) {
+      for (const method of listChangedMethods) {
+        registerClientListChanged(this._client, method, this);
+        this._forwardedListChanged.add(method);
+      }
+    }
+  }
+}
+
+type ListChangedMethod =
+  | "notifications/tools/list_changed"
+  | "notifications/resources/list_changed"
+  | "notifications/prompts/list_changed";
+
+const clientListChangedSubscribers = new WeakMap<
+  Client,
+  Map<ListChangedMethod, Set<AppBridge>>
+>();
+
+function dispatchListChanged<P>(
+  subscribers: Set<AppBridge>,
+  params: P,
+  forward: (bridge: AppBridge, params: P) => Promise<void>,
+): Promise<void> {
+  return Promise.all(
+    [...subscribers].map((bridge) => {
+      if (!bridge.transport) return Promise.resolve();
+      return Promise.resolve()
+        .then(() => forward(bridge, params))
+        .catch((error) => {
+          bridge.onerror?.(
+            error instanceof Error ? error : new Error(String(error)),
+          );
+        });
+    }),
+  ).then(() => {});
+}
+
+function registerClientListChanged(
+  client: Client,
+  method: ListChangedMethod,
+  bridge: AppBridge,
+): void {
+  let byMethod = clientListChangedSubscribers.get(client);
+  if (!byMethod) {
+    byMethod = new Map();
+    clientListChangedSubscribers.set(client, byMethod);
+  }
+  let subscribers = byMethod.get(method);
+  if (!subscribers) {
+    subscribers = new Set();
+    byMethod.set(method, subscribers);
+    const active = subscribers;
+    switch (method) {
+      case "notifications/tools/list_changed":
+        client.setNotificationHandler("notifications/tools/list_changed", (n) =>
+          dispatchListChanged(active, n.params, (target, params) =>
+            target.sendToolListChanged(params),
+          ),
+        );
+        break;
+      case "notifications/resources/list_changed":
+        client.setNotificationHandler(
+          "notifications/resources/list_changed",
+          (n) =>
+            dispatchListChanged(active, n.params, (target, params) =>
+              target.sendResourceListChanged(params),
+            ),
+        );
+        break;
+      case "notifications/prompts/list_changed":
+        client.setNotificationHandler(
+          "notifications/prompts/list_changed",
+          (n) =>
+            dispatchListChanged(active, n.params, (target, params) =>
+              target.sendPromptListChanged(params),
+            ),
+        );
+        break;
+    }
+  }
+  subscribers.add(bridge);
+}
+
+function unregisterClientListChanged(
+  client: Client,
+  methods: Iterable<ListChangedMethod>,
+  bridge: AppBridge,
+): void {
+  const byMethod = clientListChangedSubscribers.get(client);
+  if (!byMethod) return;
+  for (const method of methods) {
+    const subscribers = byMethod.get(method);
+    if (!subscribers) continue;
+    subscribers.delete(bridge);
+    if (subscribers.size === 0) {
+      byMethod.delete(method);
+      client.removeNotificationHandler?.(method);
+    }
+  }
+  if (byMethod.size === 0) {
+    clientListChangedSubscribers.delete(client);
   }
 }
 

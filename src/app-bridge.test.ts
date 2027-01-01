@@ -3045,6 +3045,206 @@ describe("AppBridge outer v2 Client proxy", () => {
     await app.close();
     await bridge.close();
   });
+
+  it("stops forwarding outer list-changed notifications after bridge closes and resumes on reconnect", async () => {
+    const outerErrors: Error[] = [];
+    outerClient.onerror = (err) => outerErrors.push(err);
+
+    const bridge = new AppBridge(
+      outerClient,
+      testHostInfo,
+      testHostCapabilities,
+    );
+    const app = new App(testAppInfo, {}, { autoResize: false });
+    const received: string[] = [];
+    app.setNotificationHandler("notifications/tools/list_changed", () => {
+      received.push("tools");
+    });
+    app.setNotificationHandler("notifications/resources/list_changed", () => {
+      received.push("resources");
+    });
+    app.setNotificationHandler("notifications/prompts/list_changed", () => {
+      received.push("prompts");
+    });
+
+    let [appTransport, bridgeTransport] = InMemoryTransport.createLinkedPair();
+    await bridge.connect(bridgeTransport);
+    await app.connect(appTransport);
+    await app.close();
+    await bridge.close();
+
+    await outerServer.sendToolListChanged();
+    await outerServer.sendResourceListChanged();
+    await outerServer.sendPromptListChanged();
+    await flush();
+
+    expect(received).toEqual([]);
+    expect(outerErrors).toEqual([]);
+
+    // Reconnecting re-attaches list-changed forwarding cleanly.
+    [appTransport, bridgeTransport] = InMemoryTransport.createLinkedPair();
+    await bridge.connect(bridgeTransport);
+    await app.connect(appTransport);
+    await outerServer.sendToolListChanged();
+    await flush();
+
+    expect(received).toEqual(["tools"]);
+    expect(outerErrors).toEqual([]);
+
+    await app.close();
+    await bridge.close();
+  });
+
+  it("fans out outer list-changed notifications across multiple bridges sharing one Client", async () => {
+    const outerErrors: Error[] = [];
+    outerClient.onerror = (err) => outerErrors.push(err);
+
+    const bridge1 = new AppBridge(
+      outerClient,
+      testHostInfo,
+      testHostCapabilities,
+    );
+    const bridge2 = new AppBridge(
+      outerClient,
+      testHostInfo,
+      testHostCapabilities,
+    );
+    const app1 = new App(testAppInfo, {}, { autoResize: false });
+    const app2 = new App(testAppInfo, {}, { autoResize: false });
+    const received1: string[] = [];
+    const received2: string[] = [];
+    for (const [app, bucket] of [
+      [app1, received1],
+      [app2, received2],
+    ] as const) {
+      app.setNotificationHandler("notifications/tools/list_changed", () => {
+        bucket.push("tools");
+      });
+      app.setNotificationHandler("notifications/resources/list_changed", () => {
+        bucket.push("resources");
+      });
+      app.setNotificationHandler("notifications/prompts/list_changed", () => {
+        bucket.push("prompts");
+      });
+    }
+
+    const [app1Transport, bridge1Transport] =
+      InMemoryTransport.createLinkedPair();
+    const [app2Transport, bridge2Transport] =
+      InMemoryTransport.createLinkedPair();
+
+    await bridge1.connect(bridge1Transport);
+    await app1.connect(app1Transport);
+    await bridge2.connect(bridge2Transport);
+    await app2.connect(app2Transport);
+
+    await outerServer.sendToolListChanged();
+    await outerServer.sendResourceListChanged();
+    await outerServer.sendPromptListChanged();
+    await flush();
+
+    expect(received1).toEqual(["tools", "resources", "prompts"]);
+    expect(received2).toEqual(["tools", "resources", "prompts"]);
+
+    // Closing bridge1 must not break forwarding to still-connected bridge2.
+    await app1.close();
+    await bridge1.close();
+    await outerServer.sendToolListChanged();
+    await flush();
+
+    expect(received1).toEqual(["tools", "resources", "prompts"]);
+    expect(received2).toEqual(["tools", "resources", "prompts", "tools"]);
+    expect(outerErrors).toEqual([]);
+
+    // Closing the final bridge removes forwarding without erroring outerClient.
+    await app2.close();
+    await bridge2.close();
+    await outerServer.sendToolListChanged();
+    await flush();
+
+    expect(outerErrors).toEqual([]);
+  });
+
+  it("isolates a failing sibling bridge during list-changed fan-out", async () => {
+    const outerErrors: Error[] = [];
+    const bridge1Errors: Error[] = [];
+    outerClient.onerror = (err) => outerErrors.push(err);
+
+    const bridge1 = new AppBridge(
+      outerClient,
+      testHostInfo,
+      testHostCapabilities,
+    );
+    bridge1.onerror = (err) => bridge1Errors.push(err);
+    const bridge2 = new AppBridge(
+      outerClient,
+      testHostInfo,
+      testHostCapabilities,
+    );
+    const app1 = new App(testAppInfo, {}, { autoResize: false });
+    const app2 = new App(testAppInfo, {}, { autoResize: false });
+    const received2: string[] = [];
+    app2.setNotificationHandler("notifications/tools/list_changed", () => {
+      received2.push("tools");
+    });
+
+    const [app1Transport, bridge1Transport] =
+      InMemoryTransport.createLinkedPair();
+    const [app2Transport, bridge2Transport] =
+      InMemoryTransport.createLinkedPair();
+
+    await bridge1.connect(bridge1Transport);
+    await app1.connect(app1Transport);
+    await bridge2.connect(bridge2Transport);
+    await app2.connect(app2Transport);
+
+    bridge1Transport.send = async () => {
+      throw new Error("iframe detached");
+    };
+
+    await outerServer.sendToolListChanged();
+    await flush();
+
+    expect(received2).toEqual(["tools"]);
+    expect(bridge1Errors.map((e) => e.message)).toContain("iframe detached");
+    expect(outerErrors).toEqual([]);
+
+    await app1.close();
+    await bridge1.close();
+    await app2.close();
+    await bridge2.close();
+  });
+
+  it("does not leak outer list-changed handlers when connect() fails", async () => {
+    const outerErrors: Error[] = [];
+    outerClient.onerror = (err) => outerErrors.push(err);
+
+    const bridge = new AppBridge(
+      outerClient,
+      testHostInfo,
+      testHostCapabilities,
+    );
+    const [, failingTransport] = InMemoryTransport.createLinkedPair();
+    let sendCalls = 0;
+    failingTransport.start = async () => {
+      throw new Error("start failed");
+    };
+    failingTransport.send = async () => {
+      sendCalls++;
+    };
+
+    await expect(bridge.connect(failingTransport)).rejects.toThrow(
+      "start failed",
+    );
+
+    await outerServer.sendToolListChanged();
+    await outerServer.sendResourceListChanged();
+    await outerServer.sendPromptListChanged();
+    await flush();
+
+    expect(sendCalls).toBe(0);
+    expect(outerErrors).toEqual([]);
+  });
 });
 
 describe("getToolUiResourceUri", () => {
